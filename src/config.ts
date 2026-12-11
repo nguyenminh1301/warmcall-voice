@@ -50,6 +50,28 @@ export const configSchema = z.object({
     z.coerce.number().int().nonnegative().default(10),
   ),
   DEEPSEEK_DAILY_SPEND_CAP_USD: numberWithDefault(0.5),
+
+  RELAY_TTS_PROVIDER: z.preprocess(
+    blankToUndefined,
+    z.enum(['Google', 'Amazon', 'ElevenLabs']).default('ElevenLabs'),
+  ),
+  RELAY_VOICE: optionalString,
+  RELAY_TRANSCRIPTION_PROVIDER: z.preprocess(
+    blankToUndefined,
+    z.enum(['Google', 'Deepgram']).default('Deepgram'),
+  ),
+  RELAY_LANGUAGE: z.preprocess(blankToUndefined, z.string().default('en-US')),
+
+  LLM_SPIKE_PROVIDER: z.preprocess(
+    blankToUndefined,
+    z.enum(['google', 'openrouter', 'deepseek']).default('google'),
+  ),
+  GEMINI_MODEL: z.preprocess(
+    blankToUndefined,
+    z.string().default('gemini-flash-lite-latest'),
+  ),
+  OPENROUTER_MODEL: optionalString,
+  DEEPSEEK_MODEL: z.preprocess(blankToUndefined, z.string().default('deepseek-chat')),
 });
 
 export type Config = z.infer<typeof configSchema>;
