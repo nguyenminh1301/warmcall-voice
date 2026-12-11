@@ -11,6 +11,35 @@ function rawDataToString(data: RawData): string {
 }
 
 /**
+ * Summarizes an incoming frame for the log: its type, and for prompts the
+ * recognized text, so a call without replies shows whether speech arrived.
+ * Phone numbers in setup frames are not logged.
+ */
+export function describeFrame(text: string): Record<string, unknown> {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return { type: 'invalid-json', length: text.length };
+  }
+  if (typeof parsed !== 'object' || parsed === null) return { type: 'not-an-object' };
+  const frame = parsed as Record<string, unknown>;
+  const summary: Record<string, unknown> = { type: frame.type };
+  if (frame.type === 'prompt') {
+    summary.voicePrompt = frame.voicePrompt;
+    summary.last = frame.last;
+    summary.lang = frame.lang;
+  } else if (frame.type === 'interrupt') {
+    summary.utteranceUntilInterrupt = frame.utteranceUntilInterrupt;
+  } else if (frame.type === 'error') {
+    summary.description = frame.description;
+  } else if (frame.type === 'setup') {
+    summary.direction = frame.direction;
+  }
+  return summary;
+}
+
+/**
  * Registers the ConversationRelay WebSocket endpoint. The upgrade is accepted
  * only when Twilio's signature matches the public `wss://` or `https://` URL.
  */
@@ -81,11 +110,21 @@ export function registerRelayRoute(
         );
       };
 
+      request.log.info({ event: 'relay.open' }, 'relay socket open');
+
       socket.on('message', (data: RawData, isBinary: boolean) => {
-        if (isBinary) return;
+        if (isBinary) {
+          request.log.warn({ event: 'relay.binary_frame' }, 'ignored binary relay frame');
+          return;
+        }
+        const text = rawDataToString(data);
+        request.log.info(
+          { event: 'relay.frame', callSid: session.callSid ?? 'unknown', ...describeFrame(text) },
+          'relay frame',
+        );
         // A prompt registers its turn synchronously, so the index is known before the stream ends.
         const turnIndex = session.turns.length;
-        const handled = session.handle(rawDataToString(data));
+        const handled = session.handle(text);
         const startsTurn = session.turns.length > turnIndex;
         void handled.then(
           () => {
@@ -97,7 +136,17 @@ export function registerRelayRoute(
         );
       });
 
-      socket.on('close', () => {
+      socket.on('close', (code: number, reason: Buffer) => {
+        request.log.info(
+          {
+            event: 'relay.close',
+            callSid: session.callSid ?? 'unknown',
+            code,
+            reason: reason.toString('utf8').slice(0, 200),
+            turns: session.turns.length,
+          },
+          'relay socket closed',
+        );
         session.close();
       });
     },
