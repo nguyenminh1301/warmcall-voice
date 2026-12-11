@@ -44,7 +44,7 @@ Requirements:
 
 - Node.js 22 LTS (the version is pinned in `.nvmrc`) and npm.
 - Python 3 for the repository checks.
-- Twilio, Google AI Studio, OpenRouter and DeepSeek keys are not needed yet; the server currently exposes only a health check.
+- Twilio and LLM provider keys in `.env` for calls and conversations; `/health` and the tests run without them.
 
 Install and configure:
 
@@ -68,6 +68,13 @@ npm run lint
 npm test
 npm run build && npm start   # runs the compiled server from dist/
 python3 scripts/check_repository.py
+```
+
+Talk to the agent in text, without a phone call (uses the LLM provider in `LLM_SPIKE_PROVIDER`; needs `TWILIO_AUTH_TOKEN` and `PUBLIC_BASE_URL` in `.env` to sign the connection like Twilio does):
+
+```bash
+npm run dev
+npm run fake-relay   # type a line to speak, /interrupt to cut the agent off, /quit to hang up
 ```
 
 The same checks run in CI on every pull request.

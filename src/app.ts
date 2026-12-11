@@ -1,11 +1,17 @@
 import formbody from '@fastify/formbody';
+import websocket from '@fastify/websocket';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { loadConfig, type Config } from './config.js';
+import { createModel } from './llm/models.js';
+import { createReplyStreamer } from './llm/stream-reply.js';
+import { registerRelayRoute } from './relay/route.js';
+import type { ReplyStreamer } from './relay/session.js';
 import { registerTwimlRoutes } from './routes/twiml.js';
 
 export interface BuildAppOptions {
   logger?: boolean;
   config?: Config;
+  replyStreamer?: ReplyStreamer;
 }
 
 /**
@@ -19,9 +25,20 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
   // Twilio webhooks are form-encoded.
   void app.register(formbody);
 
+  void app.register(websocket);
+
   app.get('/health', () => ({ status: 'ok' }));
 
   registerTwimlRoutes(app, config);
+
+  const replyStreamer =
+    options.replyStreamer ??
+    createReplyStreamer(() => createModel(config, config.LLM_SPIKE_PROVIDER).model);
+  // Registered inside a plugin so the WebSocket plugin is loaded before the route is added.
+  void app.register((instance) => {
+    registerRelayRoute(instance, config, replyStreamer);
+    return Promise.resolve();
+  });
 
   return app;
 }
