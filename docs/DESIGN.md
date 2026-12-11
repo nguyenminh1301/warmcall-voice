@@ -284,6 +284,8 @@ Resident calls (owner decision): the fictional residents have no real phone numb
 
 Six hand-written fictional residents (for example: a widow with knee pain who loves gardening; a man recovering from hip surgery; a retired teacher with mild memory issues; someone recovering from pneumonia; a socially isolated man whose mood trends down; a woman whose medication adherence slips), each with two or three past call summaries and open items, so the dashboard and memory look lived-in from the first boot. Synthea is not used.
 
+The residents are Margaret Ellis (81, knee pain, gardening), Harold Brooks (77, hip surgery), Ruth Okafor (67, mild memory loss), Luis Ramirez (68, pneumonia recovery), Walter Kim (64, lives alone, mood trending down) and Denise Park (88, medication). The coordinator is Dana Ruiz. They have licensed stock portraits for the demo; credits and rules are in `docs/brand/PHOTOS.md`.
+
 ## 18. Deployment and cost plan
 
 - Development: run locally, expose with ngrok (free static domain) for Twilio webhooks and the relay WebSocket. Test conversation logic with a text-only fake ConversationRelay client; use browser calls for listening tests; use the real phone sparingly.

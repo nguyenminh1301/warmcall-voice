@@ -8,6 +8,7 @@ All notable changes to this project are documented here.
 
 - Repository rules, agent workspace, Git policy checks, design document and master plan.
 - Ember logo, colour palette, app and web icons, and brand usage guidelines in `docs/brand/`.
+- Licensed demo portraits for the fictional residents, the coordinator and the public page hero, with credits in `docs/brand/PHOTOS.md`.
 - Node.js 22 TypeScript server on Fastify with a `GET /health` route, zod-validated environment configuration, Vitest tests, ESLint and npm scripts for development, build, type checks, tests and lint.
 - CI workflow that runs type checks, lint, tests, the build and the repository checks on every pull request and on pushes to `develop` and `main`.
 - `POST /twiml/inbound` answers calls with ConversationRelay TwiML after checking the Twilio request signature; voice, transcription and language come from configuration.
