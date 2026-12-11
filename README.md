@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/brand/warmcall-horizontal-reversed-1200.png">
+  <img alt="WarmCall" src="docs/brand/warmcall-horizontal-1200.png" width="360">
+</picture>
+
 # WarmCall Voice
 
 <p align="center">
@@ -41,6 +46,7 @@ Requirements: Node.js 22. Setup steps will be added in Phase 0.
 
 - [Design](docs/DESIGN.md)
 - [Master plan](docs/MASTER_PLAN.md)
+- [Brand](docs/brand/README.md)
 - [Changelog](CHANGELOG.md)
 
 ## License
