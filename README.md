@@ -40,7 +40,37 @@ See [docs/DESIGN.md](docs/DESIGN.md) until the architecture section is written.
 
 ## Running it yourself
 
-Requirements: Node.js 22. Setup steps will be added in Phase 0.
+Requirements:
+
+- Node.js 22 LTS (the version is pinned in `.nvmrc`) and npm.
+- Python 3 for the repository checks.
+- Twilio, Google AI Studio, OpenRouter and DeepSeek keys are not needed yet; the server currently exposes only a health check.
+
+Install and configure:
+
+```bash
+npm ci
+cp .env.example .env   # fill in values as features need them; never commit .env
+```
+
+Run the development server (reloads on change; `PORT` defaults to 3000):
+
+```bash
+npm run dev
+curl http://localhost:3000/health   # {"status":"ok"}
+```
+
+Check and build:
+
+```bash
+npm run typecheck
+npm run lint
+npm test
+npm run build && npm start   # runs the compiled server from dist/
+python3 scripts/check_repository.py
+```
+
+The same checks run in CI on every pull request.
 
 ## Documentation
 

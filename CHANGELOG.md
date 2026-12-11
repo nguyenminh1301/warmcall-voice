@@ -8,3 +8,4 @@ All notable changes to this project are documented here.
 
 - Repository rules, agent workspace, Git policy checks, design document and master plan.
 - Ember logo, colour palette, app and web icons, and brand usage guidelines in `docs/brand/`.
+- Node.js 22 TypeScript server on Fastify with a `GET /health` route, zod-validated environment configuration, Vitest tests, ESLint and npm scripts for development, build, type checks, tests and lint.
