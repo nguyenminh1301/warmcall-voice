@@ -2,7 +2,7 @@
 
 ## The logo
 
-The mark is called Ember: a ring of daily check-ins with one warm bead on it, like a dial set to the next call. The ring stands for the schedule and the steady routine of care; the bead is the moment of warmth when someone calls.
+The mark is called Ember: a ring of daily check-ins with one warm bead on it, like a dial set to the next call. The ring stands for the schedule and the steady routine of care; the bead is the moment of warmth when someone calls. The ring's two ends curve around the bead, keeping an even gap, so the ring holds the bead rather than being cut off by it.
 
 | File | Use |
 |---|---|
@@ -16,7 +16,7 @@ The mark is called Ember: a ring of daily check-ins with one warm bead on it, li
 | `logo/warmcall-app-icon.svg` | App icon and social avatar (Ink tile) |
 | `icons/` | Favicons, PNG icons and the web manifest for the web app |
 
-The wordmark is Ubuntu Sans Bold converted to outlines. Always use the files; never retype the name in a font.
+The wordmark is DM Sans SemiBold (optical size 32) converted to outlines, the same family as the product interface. Always use the files; never retype the name in a font.
 
 ## Clear space
 
@@ -51,7 +51,7 @@ The demo's residents, the care coordinator and the public page hero use licensed
 
 ## Typography
 
-- Wordmark: Ubuntu Sans Bold, outlined (Ubuntu Font Licence 1.0, which allows commercial use).
+- Wordmark: DM Sans SemiBold, outlined (SIL Open Font License 1.1, which allows use in logos).
 - Interface and documents: DM Sans (SIL Open Font License, Google Fonts) at weights 400 and 500, with its optical-size axis on.
 
 ## Motion
@@ -60,6 +60,6 @@ During a live call the bead may pulse gently (scale 1 to 1.12, about 1.6 s per c
 
 ## Don'ts
 
-Don't stretch, rotate or recolour the mark outside this palette. Don't add shadows, outlines, gradients or effects. Don't close the gap in the ring or move the bead. Don't rearrange or resize the parts of a lockup. Don't place the logo on busy images without a Cream or Ink panel behind it.
+Don't stretch, rotate or recolour the mark outside this palette. Don't add shadows, outlines, gradients or effects. Don't close the gap around the bead, straighten the curved ends or move the bead. Don't rearrange or resize the parts of a lockup. Don't place the logo on busy images without a Cream or Ink panel behind it.
 
 Trademark clearance has not been checked; run a reverse image search before wide use.
