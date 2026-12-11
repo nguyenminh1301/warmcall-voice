@@ -14,3 +14,4 @@ All notable changes to this project are documented here.
 - `/relay` WebSocket that streams LLM replies (Gemini, OpenRouter or DeepSeek through the AI SDK) to ConversationRelay token by token, stops and trims history on interruption, falls back to a spoken bridge line when a stream fails, and logs time to first token per turn.
 - `npm run fake-relay`: a text client that stands in for ConversationRelay, for testing conversations without phone calls.
 - `npm run ttft-probe`: measures time to first token, total time and tool-call behavior of LLM candidates on fixed check-in scenarios; paid providers run only with `--include-paid`.
+- Browser call page at `/call` for voice listening tests: an admin-token-protected `POST /api/voice-token` issues short-lived Twilio Voice tokens, and the caller can pick a text-to-speech voice from a fixed allowlist.

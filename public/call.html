@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Voice listening test</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 40rem; margin: 2rem auto; padding: 0 1rem; color: #1a1a1a; line-height: 1.4; }
+  label { display: block; margin-top: 1rem; font-weight: 600; }
+  input, select { width: 100%; padding: 0.5rem; font-size: 1rem; box-sizing: border-box; margin-top: 0.25rem; }
+  .buttons { margin-top: 1rem; display: flex; gap: 0.5rem; }
+  button { padding: 0.6rem 1.2rem; font-size: 1rem; cursor: pointer; }
+  button:disabled { cursor: not-allowed; opacity: 0.5; }
+  #status { margin-top: 1rem; padding: 0.5rem; background: #eef2f6; border-radius: 4px; }
+  #log { margin-top: 1rem; font-family: ui-monospace, monospace; font-size: 0.85rem; background: #fafafa; border: 1px solid #ddd; padding: 0.5rem; height: 14rem; overflow-y: auto; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<h1>Voice listening test</h1>
+<p>Pick a voice and place a call from this browser to hear it through the voice agent.</p>
+
+<label for="token">Admin token</label>
+<input id="token" type="password" autocomplete="off">
+
+<label for="voice">Voice</label>
+<select id="voice"></select>
+
+<div class="buttons">
+  <button id="call" type="button">Call</button>
+  <button id="hangup" type="button" disabled>Hang up</button>
+</div>
+
+<div id="status" role="status">Idle</div>
+<div id="log" aria-label="Event log"></div>
+
+<script src="/vendor/twilio-voice.min.js"></script>
+<script>
+(function () {
+  var tokenInput = document.getElementById('token');
+  var voiceSelect = document.getElementById('voice');
+  var callButton = document.getElementById('call');
+  var hangupButton = document.getElementById('hangup');
+  var statusEl = document.getElementById('status');
+  var logEl = document.getElementById('log');
+  var device = null;
+  var activeCall = null;
+
+  // The admin token only lives for the browser session.
+  tokenInput.value = sessionStorage.getItem('adminToken') || '';
+  tokenInput.addEventListener('input', function () {
+    sessionStorage.setItem('adminToken', tokenInput.value);
+  });
+
+  function log(message) {
+    logEl.textContent += new Date().toLocaleTimeString() + '  ' + message + '\n';
+    logEl.scrollTop = logEl.scrollHeight;
+  }
+
+  function setStatus(text) {
+    statusEl.textContent = text;
+  }
+
+  function setBusy(busy) {
+    callButton.disabled = busy;
+    hangupButton.disabled = !busy;
+  }
+
+  function describeError(error) {
+    var code = error && error.code ? error.code : 'unknown';
+    var message = error && error.message ? error.message : String(error);
+    return 'error ' + code + ': ' + message;
+  }
+
+  function cleanUp() {
+    if (device) {
+      device.destroy();
+      device = null;
+    }
+    activeCall = null;
+    setBusy(false);
+  }
+
+  fetch('/call/voices')
+    .then(function (response) { return response.json(); })
+    .then(function (voices) {
+      voices.forEach(function (voice) {
+        var option = document.createElement('option');
+        option.value = voice.id;
+        option.textContent = voice.label;
+        voiceSelect.appendChild(option);
+      });
+    })
+    .catch(function (error) { log('could not load voices: ' + describeError(error)); });
+
+  callButton.addEventListener('click', function () {
+    setBusy(true);
+    setStatus('Connecting');
+    log('requesting access token');
+
+    fetch('/api/voice-token', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + tokenInput.value }
+    })
+      .then(function (response) {
+        return response.json().then(function (body) {
+          if (!response.ok) {
+            throw new Error('token request failed (' + response.status + '): ' + (body.error || 'unknown'));
+          }
+          return body;
+        });
+      })
+      .then(function (body) {
+        log('token issued for ' + body.identity);
+        device = new Twilio.Device(body.token, { codecPreferences: ['opus', 'pcmu'] });
+        device.on('error', function (error) {
+          log(describeError(error));
+          setStatus('Error');
+        });
+        return device.connect({ params: { voice: voiceSelect.value } });
+      })
+      .then(function (call) {
+        activeCall = call;
+        call.on('ringing', function () { setStatus('Ringing'); log('ringing'); });
+        call.on('accept', function () { setStatus('In call'); log('accepted'); });
+        call.on('disconnect', function () {
+          setStatus('Disconnected');
+          log('disconnected');
+          cleanUp();
+        });
+        call.on('cancel', function () { log('cancelled'); setStatus('Cancelled'); cleanUp(); });
+        call.on('error', function (error) {
+          log(describeError(error));
+          setStatus('Error');
+        });
+      })
+      .catch(function (error) {
+        log(describeError(error));
+        setStatus('Error');
+        cleanUp();
+      });
+  });
+
+  hangupButton.addEventListener('click', function () {
+    if (activeCall) {
+      activeCall.disconnect();
+    } else {
+      cleanUp();
+      setStatus('Idle');
+    }
+  });
+})();
+</script>
+</body>
+</html>

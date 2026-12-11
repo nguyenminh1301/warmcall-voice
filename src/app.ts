@@ -6,7 +6,9 @@ import { createModel } from './llm/models.js';
 import { createReplyStreamer } from './llm/stream-reply.js';
 import { registerRelayRoute } from './relay/route.js';
 import type { ReplyStreamer } from './relay/session.js';
+import { registerCallPageRoute } from './routes/call-page.js';
 import { registerTwimlRoutes } from './routes/twiml.js';
+import { registerVoiceTokenRoute } from './routes/voice-token.js';
 
 export interface BuildAppOptions {
   logger?: boolean;
@@ -30,6 +32,8 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
   app.get('/health', () => ({ status: 'ok' }));
 
   registerTwimlRoutes(app, config);
+  registerVoiceTokenRoute(app, config);
+  registerCallPageRoute(app);
 
   const replyStreamer =
     options.replyStreamer ??
