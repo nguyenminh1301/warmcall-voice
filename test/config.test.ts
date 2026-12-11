@@ -58,8 +58,8 @@ describe('loadConfig', () => {
   it('applies voice and LLM defaults', () => {
     const config = loadConfig({});
 
-    expect(config.RELAY_TTS_PROVIDER).toBe('ElevenLabs');
-    expect(config.RELAY_VOICE).toBeUndefined();
+    expect(config.RELAY_TTS_PROVIDER).toBe('Google');
+    expect(config.RELAY_VOICE).toBe('en-US-Chirp3-HD-Leda');
     expect(config.RELAY_TRANSCRIPTION_PROVIDER).toBe('Deepgram');
     expect(config.RELAY_LANGUAGE).toBe('en-US');
     expect(config.LLM_SPIKE_PROVIDER).toBe('google');
@@ -71,8 +71,8 @@ describe('loadConfig', () => {
   it('treats blank voice settings as unset', () => {
     const config = loadConfig({ RELAY_TTS_PROVIDER: '', RELAY_VOICE: ' ' });
 
-    expect(config.RELAY_TTS_PROVIDER).toBe('ElevenLabs');
-    expect(config.RELAY_VOICE).toBeUndefined();
+    expect(config.RELAY_TTS_PROVIDER).toBe('Google');
+    expect(config.RELAY_VOICE).toBe('en-US-Chirp3-HD-Leda');
   });
 
   it('rejects an unknown RELAY_TTS_PROVIDER and names the variable', () => {

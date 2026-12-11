@@ -46,9 +46,9 @@ describe('POST /twiml/inbound', () => {
     expect(response.statusCode).toBe(200);
     expect(response.headers['content-type']).toContain('text/xml');
     expect(response.body).toContain('<ConversationRelay url="wss://example.ngrok.app/relay"');
-    expect(response.body).toContain('ttsProvider="ElevenLabs"');
+    expect(response.body).toContain('ttsProvider="Google"');
+    expect(response.body).toContain('voice="en-US-Chirp3-HD-Leda"');
     expect(response.body).toContain('<Parameter name="direction" value="inbound"/>');
-    expect(response.body).not.toContain('voice=');
   });
 
   it('adds the voice attribute when RELAY_VOICE is set, escaped', async () => {

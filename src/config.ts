@@ -53,9 +53,10 @@ export const configSchema = z.object({
 
   RELAY_TTS_PROVIDER: z.preprocess(
     blankToUndefined,
-    z.enum(['Google', 'Amazon', 'ElevenLabs']).default('ElevenLabs'),
+    z.enum(['Google', 'Amazon', 'ElevenLabs']).default('Google'),
   ),
-  RELAY_VOICE: optionalString,
+  // Chosen by listening tests; it must be a voice of RELAY_TTS_PROVIDER.
+  RELAY_VOICE: z.preprocess(blankToUndefined, z.string().default('en-US-Chirp3-HD-Leda')),
   RELAY_TRANSCRIPTION_PROVIDER: z.preprocess(
     blankToUndefined,
     z.enum(['Google', 'Deepgram']).default('Deepgram'),
