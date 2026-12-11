@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import type { Config } from '../config.js';
+import { findVoice, type VoiceChoice } from '../relay/voices.js';
 import { verifyTwilioWebhook } from '../twilio/signature.js';
 
 const WELCOME_GREETING = 'Hi, this is Wren from Sunrise Care. How are you doing today?';
@@ -22,14 +23,20 @@ function maskPhone(value: unknown): string {
   return digits.length >= 2 ? `***${digits.slice(-2)}` : '***';
 }
 
-function buildInboundTwiml(config: Config, host: string): string {
+function buildInboundTwiml(
+  config: Config,
+  host: string,
+  voiceChoice: VoiceChoice | undefined,
+): string {
+  const ttsProvider = voiceChoice?.ttsProvider ?? config.RELAY_TTS_PROVIDER;
+  const voice = voiceChoice ? voiceChoice.voice : config.RELAY_VOICE;
   const attributes: [string, string][] = [
     ['url', `wss://${host}/relay`],
     ['welcomeGreeting', WELCOME_GREETING],
-    ['ttsProvider', config.RELAY_TTS_PROVIDER],
+    ['ttsProvider', ttsProvider],
   ];
-  if (config.RELAY_VOICE) {
-    attributes.push(['voice', config.RELAY_VOICE]);
+  if (voice) {
+    attributes.push(['voice', voice]);
   }
   attributes.push(
     ['transcriptionProvider', config.RELAY_TRANSCRIPTION_PROVIDER],
@@ -56,11 +63,17 @@ export function registerTwimlRoutes(app: FastifyInstance, config: Config): void 
       // The signature check guarantees PUBLIC_BASE_URL is set.
       const host = new URL(config.PUBLIC_BASE_URL ?? '').host;
       const body = (request.body ?? {}) as Record<string, unknown>;
+      // Only ids from the voice allowlist are honoured; anything else is ignored.
+      const voiceChoice = findVoice(body.voice);
       request.log.info(
-        { from: maskPhone(body.From), callSid: body.CallSid },
+        {
+          from: maskPhone(body.From),
+          callSid: body.CallSid,
+          voiceId: voiceChoice?.id,
+        },
         'inbound call',
       );
-      return reply.type('text/xml').send(buildInboundTwiml(config, host));
+      return reply.type('text/xml').send(buildInboundTwiml(config, host, voiceChoice));
     },
   );
 }

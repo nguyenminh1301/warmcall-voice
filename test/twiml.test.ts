@@ -76,4 +76,46 @@ describe('POST /twiml/inbound', () => {
     app = buildApp({ config: loadConfig({ PUBLIC_BASE_URL: baseUrl }) });
     expect((await post(validSignature)).statusCode).toBe(403);
   });
+
+  describe('voice override', () => {
+    function postWithVoice(voice: string) {
+      const form = new URLSearchParams({ ...params, voice });
+      const signature = twilio.getExpectedTwilioSignature(token, baseUrl + path, {
+        ...params,
+        voice,
+      });
+      return app.inject({
+        method: 'POST',
+        url: path,
+        headers: {
+          'content-type': 'application/x-www-form-urlencoded',
+          'x-twilio-signature': signature,
+        },
+        payload: form.toString(),
+      });
+    }
+
+    it('uses the requested provider and voice from the allowlist', async () => {
+      start();
+      const response = await postWithVoice('Amazon:Joanna-Neural');
+      expect(response.statusCode).toBe(200);
+      expect(response.body).toContain('ttsProvider="Amazon"');
+      expect(response.body).toContain('voice="Joanna-Neural"');
+    });
+
+    it('omits the voice attribute for the ElevenLabs default, even with RELAY_VOICE set', async () => {
+      start({ RELAY_VOICE: 'configured-voice' });
+      const response = await postWithVoice('ElevenLabs:default');
+      expect(response.body).toContain('ttsProvider="ElevenLabs"');
+      expect(response.body).not.toContain('voice=');
+    });
+
+    it('ignores a voice that is not in the allowlist', async () => {
+      start({ RELAY_VOICE: 'configured-voice' });
+      const response = await postWithVoice('Evil" injected="1');
+      expect(response.statusCode).toBe(200);
+      expect(response.body).toContain('voice="configured-voice"');
+      expect(response.body).not.toContain('injected');
+    });
+  });
 });
