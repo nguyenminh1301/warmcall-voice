@@ -45,10 +45,14 @@ Contrast: Ink on Cream 14.1:1. Ember on Cream 3.1:1 and on Ink 4.5:1, so Ember i
 
 Approved logo and background pairs: full colour on Cream or white; reversed (Cream ring, Ember bead) on Ink; black or white one-colour versions where only one colour is available.
 
+## Photography
+
+The demo's residents, the care coordinator and the public page hero use licensed stock portraits from Unsplash. Credits, license and usage rules are in [PHOTOS.md](PHOTOS.md). Everyone else gets an initials avatar on one of the soft avatar fills.
+
 ## Typography
 
 - Wordmark: Ubuntu Sans Bold, outlined (Ubuntu Font Licence 1.0, which allows commercial use).
-- Interface and documents: to be chosen with the web design; a humanist sans keeps the same tone.
+- Interface and documents: DM Sans (SIL Open Font License, Google Fonts) at weights 400 and 500, with its optical-size axis on.
 
 ## Motion
 
