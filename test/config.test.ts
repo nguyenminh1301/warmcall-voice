@@ -54,4 +54,28 @@ describe('loadConfig', () => {
       /PUBLIC_BASE_URL/,
     );
   });
+
+  it('applies voice and LLM defaults', () => {
+    const config = loadConfig({});
+
+    expect(config.RELAY_TTS_PROVIDER).toBe('ElevenLabs');
+    expect(config.RELAY_VOICE).toBeUndefined();
+    expect(config.RELAY_TRANSCRIPTION_PROVIDER).toBe('Deepgram');
+    expect(config.RELAY_LANGUAGE).toBe('en-US');
+    expect(config.LLM_SPIKE_PROVIDER).toBe('google');
+    expect(config.GEMINI_MODEL).toBe('gemini-flash-lite-latest');
+    expect(config.OPENROUTER_MODEL).toBeUndefined();
+    expect(config.DEEPSEEK_MODEL).toBe('deepseek-chat');
+  });
+
+  it('treats blank voice settings as unset', () => {
+    const config = loadConfig({ RELAY_TTS_PROVIDER: '', RELAY_VOICE: ' ' });
+
+    expect(config.RELAY_TTS_PROVIDER).toBe('ElevenLabs');
+    expect(config.RELAY_VOICE).toBeUndefined();
+  });
+
+  it('rejects an unknown RELAY_TTS_PROVIDER and names the variable', () => {
+    expect(() => loadConfig({ RELAY_TTS_PROVIDER: 'Nope' })).toThrow(/RELAY_TTS_PROVIDER/);
+  });
 });

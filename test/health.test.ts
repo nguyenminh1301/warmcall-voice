@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../src/app.js';
+import { loadConfig } from '../src/config.js';
 
 describe('health route', () => {
   let app: FastifyInstance;
@@ -10,7 +11,7 @@ describe('health route', () => {
   });
 
   it('GET /health returns ok', async () => {
-    app = buildApp();
+    app = buildApp({ config: loadConfig({}) });
     const response = await app.inject({ method: 'GET', url: '/health' });
 
     expect(response.statusCode).toBe(200);
@@ -19,7 +20,7 @@ describe('health route', () => {
   });
 
   it('unknown route returns 404', async () => {
-    app = buildApp();
+    app = buildApp({ config: loadConfig({}) });
     const response = await app.inject({ method: 'GET', url: '/nope' });
 
     expect(response.statusCode).toBe(404);
