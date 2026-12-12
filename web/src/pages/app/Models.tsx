@@ -182,7 +182,7 @@ export function ModelsPage() {
   const pausedReason = overview.data?.spend.outboundPausedReason ?? null;
   return (
     <>
-      <PageHeader title="Model health" subtitle="How fast Wren answers and which model answered" />
+      <PageHeader title="Call quality" subtitle="How fast Wren answers and which model answered" />
       {pausedReason !== null && pausedReason !== 'outbound_disabled' && (
         <Banner tone="warning">Outbound calls are paused. {pauseReasonLabel(pausedReason)}. Inbound calls still work.</Banner>
       )}

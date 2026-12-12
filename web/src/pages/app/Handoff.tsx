@@ -254,7 +254,7 @@ export function HandoffPage() {
 
   return (
     <>
-      <h1 className="app-page-title">Incoming transfer</h1>
+      <h1 className="app-page-title">Transfers</h1>
       {loading && data === undefined && <p style={{ color: 'var(--ink-muted)' }}>Checking your sign-in…</p>}
       {error !== undefined && data === undefined && <Banner tone="danger">Your sign-in could not be checked. {error.message}</Banner>}
       {data !== undefined && !data.admin && (

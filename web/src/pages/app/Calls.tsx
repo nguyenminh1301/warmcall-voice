@@ -23,7 +23,9 @@ function CallsTable({ calls }: { calls: CallSummary[] }) {
   const query = search.trim().toLowerCase();
   const rows = calls.filter((call) => query === '' || call.personName.toLowerCase().includes(query) || (call.summary ?? '').toLowerCase().includes(query));
   const answered = calls.filter((call) => call.status === 'completed' || call.live).length;
-  const followUp = calls.filter((call) => call.wellbeingStatus === 'urgent' || call.wellbeingStatus === 'concern').length;
+  const moodKnown = calls.filter((call) => call.wellbeingStatus !== null && call.wellbeingStatus !== 'unknown').length;
+  const feltGood = calls.filter((call) => call.wellbeingStatus === 'ok').length;
+  const handedOver = calls.filter((call) => call.handoffStatus !== undefined && call.handoffStatus !== null).length;
   const lengths = calls.map((call) => call.durationS).filter((value): value is number => value !== null && value > 0);
   const average = lengths.length === 0 ? null : lengths.reduce((sum, value) => sum + value, 0) / lengths.length;
 
@@ -46,7 +48,7 @@ function CallsTable({ calls }: { calls: CallSummary[] }) {
           name={call.personName}
           photo={photoFor({ preferredName: firstName(call.personName), type: call.personType })}
           to={`/app/calls/${String(call.id)}`}
-          detail={`${directionLabel(call)}${call.maskedPhone === null ? '' : ` · ${call.maskedPhone}`}`}
+          detail={call.maskedPhone ?? undefined}
           size="sm"
         />
       ),
@@ -60,15 +62,16 @@ function CallsTable({ calls }: { calls: CallSummary[] }) {
         return <StatusPill tone={status.tone}>{status.label}</StatusPill>;
       },
     },
-    { key: 'mood', header: 'Wellbeing', render: (call) => (call.wellbeingStatus === null ? '–' : wellbeingLabel(call.wellbeingStatus).label) },
-    { key: 'turns', header: 'Turns', align: 'right', render: (call) => call.turns },
+    { key: 'type', header: 'Type', render: (call) => directionLabel(call) },
+    { key: 'mood', header: 'Mood', render: (call) => (call.wellbeingStatus === null ? '–' : wellbeingLabel(call.wellbeingStatus).label) },
   ];
 
   return (
     <>
       <section aria-label="Summary of loaded calls" className="ap-stats">
         <StatCard label="Answered" value={`${String(answered)} of ${String(calls.length)}`} caption="Calls that connected, among those listed" />
-        <StatCard label="Needs follow-up" value={followUp} caption="Calls that ended with a concern" />
+        {moodKnown > 0 && <StatCard label="Felt good" value={`${String(feltGood)} of ${String(moodKnown)}`} caption="Calls where the mood was noted" />}
+        <StatCard label="Handed to a person" value={handedOver} caption="Calls transferred to a coordinator" />
         <StatCard label="Average length" value={formatDuration(average)} caption="Minutes and seconds, connected calls" />
       </section>
       <div className="ap-filters">

@@ -2,80 +2,82 @@
 .app-shell {
   min-height: 100vh;
   display: grid;
-  grid-template-columns: 232px minmax(0, 1fr);
+  grid-template-columns: 248px minmax(0, 1fr);
   font-family: var(--font-sans);
   color: var(--ink);
+  background: #fff;
 }
 
 .app-sidebar {
   position: sticky;
   top: 0;
+  z-index: 25;
   height: 100vh;
-  overflow-y: auto;
   min-width: 0;
-  background: var(--surface-subtle);
-  border-right: 1px solid var(--line);
-  padding: 18px 14px;
+  background: #fff;
+  border-right: 1px solid #efebe6;
   display: flex;
   flex-direction: column;
-  gap: 2px;
 }
 
 .app-brand {
+  flex: none;
+  height: 64px;
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 2px 10px 10px;
+  padding: 0 20px;
+  border-bottom: 1px solid #efebe6;
 }
 
-.app-brand img {
-  width: 124px;
-  height: auto;
-}
-
-.app-tag {
-  font-size: 11px;
-  color: var(--ink-muted);
-  background: #f1ece6;
-  border-radius: 6px;
-  padding: 1px 6px;
+.app-nav {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 4px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 
 .app-nav-link {
   display: flex;
   align-items: center;
   gap: 10px;
-  min-height: 40px;
+  height: 38px;
+  flex: none;
   padding: 0 10px;
   border-radius: 12px;
   position: relative;
-  color: var(--ink);
+  color: #4a423c;
   text-decoration: none;
   font-size: 14px;
 }
 
+.app-nav-link:hover {
+  color: var(--ink);
+  background: #faf8f5;
+}
+
 .app-nav-link[aria-current='page'] {
+  background: #f4f1ed;
+  color: var(--ink);
+}
+
+.app-count-neutral {
   background: #f1ece6;
-  font-weight: 500;
+  color: var(--ink);
 }
 
 .app-nav-group {
-  margin: 14px 0 4px;
+  margin: 16px 0 4px;
   padding: 0 10px;
   font-size: 12px;
-  color: var(--ink-faint);
+  line-height: 18px;
+  color: #a39a91;
 }
 
-.app-sidebar-foot {
-  margin-top: auto;
-  padding-top: 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.app-sidebar-foot p {
-  margin: 0;
+.app-account {
+  flex: none;
 }
 
 .app-main-column {
@@ -88,19 +90,21 @@
   position: sticky;
   top: 0;
   z-index: 20;
-  background: var(--surface);
-  height: 60px;
-  border-bottom: 1px solid var(--line);
-  padding: 0 28px;
+  background: rgb(255 255 255 / 92%);
+  backdrop-filter: blur(12px);
+  height: 64px;
+  border-bottom: 1px solid #efebe6;
+  padding: 0 24px;
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 12px;
 }
 
 .app-topbar .wc-icon-btn {
-  width: 40px;
-  height: 40px;
+  width: 36px;
+  height: 36px;
   flex: none;
+  border-radius: 10px;
 }
 
 .app-topbar-logo {
@@ -116,7 +120,8 @@
 }
 
 .app-topbar-title {
-  font-size: 14px;
+  flex: 1;
+  font-size: 15px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -130,58 +135,67 @@
 .app-topbar-divider {
   width: 1px;
   height: 20px;
-  background: var(--line);
+  background: #efebe6;
 }
 
 .app-search {
-  margin-left: auto;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 40px;
-  width: 260px;
+  flex: none;
   max-width: 40%;
-  padding: 0 12px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-full);
-  color: var(--ink-muted);
 }
 
-.app-search input {
-  border: none;
-  outline: none;
-  background: transparent;
-  font: inherit;
-  color: var(--ink);
-  width: 100%;
-  min-width: 0;
-}
-
-.app-search:focus-within {
-  outline: 2px solid var(--ember);
-  outline-offset: 2px;
-}
-
-.app-top-chip {
+/* Top-bar buttons are 36px tall; links need their own colour because the global link rule would override utilities. */
+.app-btn-primary,
+.app-pill-transfer {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  height: 40px;
-  padding: 0 14px;
-  border-radius: var(--radius-full);
-  background: var(--surface-muted);
+  gap: 6px;
+  height: 36px;
+  padding: 0 16px;
+  border-radius: 999px;
   font-size: 13px;
-  color: var(--ink);
+  font-weight: 500;
   text-decoration: none;
   white-space: nowrap;
 }
 
+.app-btn-primary,
+.app-btn-primary:hover {
+  background: var(--ink);
+  color: #fff;
+}
+
+.app-pill-transfer,
+.app-pill-transfer:hover {
+  background: #fdeee3;
+  color: #8f3e12;
+}
+
+.app-bead {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ember);
+  animation: app-bead-pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes app-bead-pulse {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+
+  50% {
+    transform: scale(1.15);
+  }
+}
+
 .app-main {
-  padding: 28px 28px 40px;
+  padding: 36px 40px 56px;
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 24px;
   width: 100%;
+  max-width: 1600px;
   min-width: 0;
 }
 
@@ -192,7 +206,7 @@
   font-weight: 400;
 }
 
-/* Touch targets: at least 40px inside the app. */
+/* Touch targets: page buttons are 40px inside the app. */
 .app-shell .wc-btn-sm,
 .app-shell .wc-chip,
 .app-shell .wc-seg button {
@@ -221,14 +235,16 @@
   grid-template-columns: 68px minmax(0, 1fr);
 }
 
-.is-collapsed .app-sidebar {
-  padding: 18px 10px;
+.is-collapsed .app-brand {
+  display: none;
+}
+
+.is-collapsed .app-nav {
+  padding-top: 12px;
   align-items: center;
 }
 
-.is-collapsed .app-brand,
 .is-collapsed .app-nav-group,
-.is-collapsed .app-sidebar-note,
 .is-collapsed .app-sidebar-user {
   display: none;
 }
@@ -255,12 +271,15 @@
   transform: scale(0.85);
 }
 
-.is-collapsed .app-sidebar-foot {
-  padding-top: 8px;
+.is-collapsed .app-account > button {
+  justify-content: center;
+  padding: 12px 0;
 }
 
-.is-collapsed .app-sidebar-foot > div {
-  padding: 10px 0;
+.is-collapsed .app-account > div {
+  left: 8px;
+  right: auto;
+  width: 240px;
 }
 
 /* Below 1024px the sidebar is an overlay drawer opened from the top bar. */
@@ -277,8 +296,6 @@
     inset: 0 auto 0 0;
     width: min(300px, 86vw);
     height: 100dvh;
-    padding: 18px 14px;
-    align-items: stretch;
     box-shadow: var(--shadow-card);
     transform: translateX(-100%);
     visibility: hidden;
@@ -295,9 +312,19 @@
       visibility 0s;
   }
 
-  .is-collapsed .app-brand,
-  .is-collapsed .app-nav-group,
-  .is-collapsed .app-sidebar-note,
+  .is-collapsed .app-brand {
+    display: flex;
+  }
+
+  .is-collapsed .app-nav {
+    align-items: stretch;
+    padding-top: 4px;
+  }
+
+  .is-collapsed .app-nav-group {
+    display: block;
+  }
+
   .is-collapsed .app-sidebar-user {
     display: revert;
   }
@@ -320,8 +347,19 @@
     transform: none;
   }
 
+  .is-collapsed .app-account > button {
+    justify-content: flex-start;
+    padding: 12px 14px;
+  }
+
+  .is-collapsed .app-account > div {
+    left: 8px;
+    right: 8px;
+    width: auto;
+  }
+
   .app-nav-link {
-    min-height: 44px;
+    height: 44px;
   }
 
   .app-scrim {
@@ -351,7 +389,6 @@
 
 @media (max-width: 639.98px) {
   .app-search,
-  .app-top-org,
   .app-topbar-title {
     display: none;
   }
@@ -360,9 +397,12 @@
     gap: 10px;
   }
 
-  .app-topbar .app-top-chip:last-child,
-  .app-topbar > .wc-pill {
-    margin-left: auto;
+  .app-topbar-logo {
+    flex: 1;
+  }
+
+  .app-btn-primary {
+    padding: 0 10px;
   }
 
   .app-page-title {
@@ -375,6 +415,10 @@
   .app-sidebar,
   .is-drawer-open .app-sidebar {
     transition: none;
+  }
+
+  .app-bead {
+    animation: none;
   }
 }
 

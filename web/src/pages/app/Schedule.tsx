@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router';
 import { useApi } from '../../api/client';
 import type { ScheduleItem } from '@shared/api-types';
-import { EmptyState, SegmentedControl, StatusPill } from '../../components';
+import { EmptyState, Icon, SegmentedControl, StatusPill } from '../../components';
 import { PageHeader, Panel, QueryState } from '../../components/app';
 import { formatTime, scheduleReason } from './shared/format';
 
@@ -91,15 +91,21 @@ export function SchedulePage() {
         title="Schedule"
         subtitle="Calls due in your local time. Dashed cards are usual daily calls for residents without a phone number."
         actions={
-          <SegmentedControl
-            label="Range"
-            value={range}
-            onChange={setRange}
-            options={[
-              { value: 'day', label: 'Today' },
-              { value: 'week', label: 'Next 7 days' },
-            ]}
-          />
+          <>
+            <SegmentedControl
+              label="Range"
+              value={range}
+              onChange={setRange}
+              options={[
+                { value: 'day', label: 'Today' },
+                { value: 'week', label: 'Next 7 days' },
+              ]}
+            />
+            <Link to="/app/residents" className="wc-btn wc-btn-primary">
+              <Icon name="plus" size={16} />
+              Schedule a call
+            </Link>
+          </>
         }
       />
       <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', fontSize: 13, color: 'var(--ink-soft)' }}>

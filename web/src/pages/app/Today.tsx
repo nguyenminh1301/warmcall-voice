@@ -4,7 +4,7 @@ import { useApi, useEventStream } from '../../api/client';
 import type { AlertItem, CallSummary, OverviewResponse } from '@shared/api-types';
 import { EmptyState, FilterChip, LiveIndicator, StatCard, StatusPill, Table, type TableColumn } from '../../components';
 import { AdminNote, CallNowButton, PageHeader, Panel, PersonCell, QueryState } from '../../components/app';
-import { alertLabel, callStatusLabel, formatDuration, formatLongDate, formatMs, formatTime, formatUsd, needsAPerson, percent, photoFor, scheduleReason, wellbeingLabel } from './shared/format';
+import { alertLabel, callStatusLabel, formatDuration, formatLongDate, formatTime, needsAPerson, percent, photoFor, scheduleReason, wellbeingLabel } from './shared/format';
 import { useAdmin } from './shared/useAdmin';
 
 function greeting(now: Date): string {
@@ -95,7 +95,12 @@ function Overview({ data, admin, reload }: { data: OverviewResponse; admin: bool
   const next = data.upcoming[0];
   const live = data.liveCalls[0];
   const calls = data.recentCalls.filter((call) => filter === 'all' || needsAPerson(call.wellbeingStatus));
-  const { stats, spend } = data;
+  const { stats } = data;
+  const known = data.recentCalls.filter((call) => call.wellbeingStatus !== null && call.wellbeingStatus !== 'unknown');
+  const good = known.filter((call) => call.wellbeingStatus === 'ok').length;
+  const followUps = known.filter((call) => needsAPerson(call.wellbeingStatus)).length;
+  const transferring = data.liveCalls.filter((call) => call.handoffStatus === 'requested' || call.handoffStatus === 'ringing');
+  const transferred = data.recentCalls.filter((call) => call.handoffStatus !== undefined && call.handoffStatus !== null).length;
   const callbacks = data.alerts.filter((alert) => alert.kind === 'callback');
   const concerns = data.alerts.filter((alert) => alert.kind !== 'callback');
 
@@ -121,7 +126,7 @@ function Overview({ data, admin, reload }: { data: OverviewResponse; admin: bool
         return <StatusPill tone={status.tone}>{status.label}</StatusPill>;
       },
     },
-    { key: 'mood', header: 'Wellbeing', render: (call) => wellbeingLabel(call.wellbeingStatus).label },
+    { key: 'mood', header: 'Mood', render: (call) => wellbeingLabel(call.wellbeingStatus).label },
     {
       key: 'open',
       header: 'Call',
@@ -144,16 +149,13 @@ function Overview({ data, admin, reload }: { data: OverviewResponse; admin: bool
 
       <section aria-label="Summary" className="ap-stats">
         <StatCard label="Calls today" value={stats.callsToday} caption={`${String(percent(stats.answeredRate))}% answered`} />
-        <StatCard
-          label="Median reply time"
-          value={formatMs(stats.medianTtftMs)}
-          caption={stats.medianTtftProvider === null ? 'Caller stops → first word back' : `Caller stops → first word back · ${stats.medianTtftProvider}`}
-        />
+        {next !== undefined && <StatCard label="Next call" value={formatTime(next.dueAt)} caption={`${next.personName} · ${scheduleReason(next).toLowerCase()}`} />}
+        {known.length > 0 && <StatCard label="Wellbeing" value={`${String(good)} of ${String(known.length)} good`} caption={followUps === 0 ? 'No one needs a follow-up' : `${String(followUps)} ${followUps === 1 ? 'call needs' : 'calls need'} a follow-up`} />}
         <StatCard label="Needs a person" value={stats.openAlerts} caption="Open alerts waiting for a coordinator" />
         <StatCard
-          label="Paid model spend today"
-          value={formatUsd(spend.deepseekTodayUsd)}
-          caption={`Twilio ${formatUsd(spend.twilioSpentUsd)} of ${formatUsd(spend.twilioCeilingUsd, 0)} budget`}
+          label="Transfers"
+          value={transferring.length === 0 ? String(transferred) : `${String(transferring.length)} waiting`}
+          caption={transferring.length === 0 ? 'Handed to a person in the latest calls' : `${transferring[0]?.personName ?? 'A caller'} asked for a person`}
         />
       </section>
 

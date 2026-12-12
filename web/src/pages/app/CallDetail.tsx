@@ -6,16 +6,7 @@ import { PageHeader, Panel, QueryState } from '../../components/app';
 import { HandoffChip } from '../../components/live';
 import { describeTool } from '../live/format';
 import { reasonCodeInfo } from '../live/handoff';
-import { callStatusLabel, directionLabel, formatDuration, formatMs, formatTime, formatUsd, photoFor, sentenceCase, wellbeingLabel } from './shared/format';
-
-function median(values: number[]): number | null {
-  if (values.length === 0) return null;
-  const sorted = [...values].sort((a, b) => a - b);
-  const middle = Math.floor(sorted.length / 2);
-  const low = sorted[middle - 1] ?? 0;
-  const high = sorted[middle] ?? 0;
-  return sorted.length % 2 === 1 ? high : (low + high) / 2;
-}
+import { callStatusLabel, directionLabel, formatDuration, formatMs, formatTime, photoFor, sentenceCase, wellbeingLabel } from './shared/format';
 
 function plain(value: unknown): string {
   if (value === null || value === undefined) return '–';
@@ -93,17 +84,12 @@ function Transcript({ turns, tools }: { turns: TurnItem[]; tools: ToolItem[] }) 
 }
 
 function Detail({ data }: { data: CallDetailResponse }) {
-  const { call, turns, tools, checkin, llm } = data;
+  const { call, turns, tools, checkin } = data;
   const status = callStatusLabel(call);
   const mood = wellbeingLabel(call.wellbeingStatus);
   const handoffReason = reasonCodeInfo(call.handoffReasonCode);
   const first = call.personName.split(/[\s,]+/)[0] ?? call.personName;
-  const agentTurns = turns.filter((turn) => turn.role === 'agent');
-  const replyMedian = median(agentTurns.map((turn) => turn.ttftMs).filter((value): value is number => value !== null));
-  const interruptions = turns.filter((turn) => turn.interrupted).length;
-  const models = [...new Set(llm.map((entry) => `${entry.provider} ${entry.model}`))];
-  const backups = llm.filter((entry) => entry.hedged || entry.fallback).length;
-  const cost = llm.reduce((sum, entry) => sum + (entry.costUsd ?? 0), 0);
+  const askedForPerson = call.handoffStatus !== undefined && call.handoffStatus !== null;
   const rows = checkinRows(checkin);
   const started = new Date(call.startedAt);
 
@@ -166,13 +152,9 @@ function Detail({ data }: { data: CallDetailResponse }) {
             <div>
               <div className="ap-kv"><span>Length</span><span>{call.live ? 'In progress' : formatDuration(call.durationS)}</span></div>
               <div className="ap-kv"><span>Turns</span><span>{turns.length}</span></div>
-              <div className="ap-kv"><span>Median reply</span><span>{formatMs(replyMedian)}</span></div>
-              <div className="ap-kv"><span>Interruptions</span><span>{interruptions}</span></div>
-              <div className="ap-kv"><span>Model</span><span>{models.length === 0 ? '–' : models.join(', ')}</span></div>
-              <div className="ap-kv"><span>Backups used</span><span>{backups}</span></div>
-              <div className="ap-kv"><span>Model cost</span><span>{formatUsd(cost, 4)}</span></div>
+              <div className="ap-kv"><span>Mood</span><span>{call.wellbeingStatus === null ? '–' : mood.label}</span></div>
+              <div className="ap-kv"><span>Asked for a person</span><span>{askedForPerson ? 'Yes' : 'No'}</span></div>
             </div>
-            <p className="ap-small">Median reply is the time from the caller stopping to Wren's first word.</p>
           </Panel>
         </div>
       </div>
