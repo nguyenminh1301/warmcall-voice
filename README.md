@@ -70,11 +70,11 @@ npm run build && npm start   # runs the compiled server from dist/
 python3 scripts/check_repository.py
 ```
 
-Talk to the agent in text, without a phone call (uses the LLM provider in `LLM_SPIKE_PROVIDER`; needs `TWILIO_AUTH_TOKEN` and `PUBLIC_BASE_URL` in `.env` to sign the connection like Twilio does):
+Talk to the agent in text, without a phone call. Text sessions use the free providers only (Gemini, then OpenRouter), never the paid one. `TWILIO_AUTH_TOKEN` and `PUBLIC_BASE_URL` must be in `.env` to sign the connection like Twilio does. `--person 1` talks as Margaret, one of the seeded residents:
 
 ```bash
 npm run dev
-npm run fake-relay   # type a line to speak, /interrupt to cut the agent off, /quit to hang up
+npm run fake-relay -- --person 1 --purpose checkin   # type a line to speak, /interrupt to cut the agent off, /quit to hang up
 ```
 
 The same checks run in CI on every pull request.

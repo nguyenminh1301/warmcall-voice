@@ -1,4 +1,4 @@
-import { BRIDGE_LINE } from '../relay/session.js';
+import { BRIDGE_LINE } from '../relay/bridge-line.js';
 
 /** Fixed lines spoken without calling the model. */
 export const CANNED = {

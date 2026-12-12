@@ -62,7 +62,6 @@ describe('loadConfig', () => {
     expect(config.RELAY_VOICE).toBe('en-US-Chirp3-HD-Leda');
     expect(config.RELAY_TRANSCRIPTION_PROVIDER).toBe('Deepgram');
     expect(config.RELAY_LANGUAGE).toBe('en-US');
-    expect(config.LLM_SPIKE_PROVIDER).toBe('google');
     expect(config.GEMINI_MODEL).toBe('gemini-flash-lite-latest');
     expect(config.OPENROUTER_MODEL).toBeUndefined();
     expect(config.DEEPSEEK_MODEL).toBe('deepseek-chat');

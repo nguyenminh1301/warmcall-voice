@@ -547,6 +547,28 @@ describe('LlmRouter metrics and cancellation', () => {
   });
 });
 
+describe('LlmRouter stickiness', () => {
+  it('forgets the sticky provider of a call', async () => {
+    // Fast provider has the better priority; the slow one wins the first request only
+    // because the fast one fails, which makes it the call's sticky provider.
+    const flaky = mockModel({ reject: apiError(500) }, { chunks: textChunks(['a']) });
+    const other = mockModel({ chunks: textChunks(['b']) });
+    const { clock, router } = setup([entryFor('google', flaky), entryFor('deepseek', other)]);
+
+    const first = await collect(router.stream(request({ callId: 'c1' })));
+    expect(metaOf(first)[0]?.provider).toBe('deepseek');
+    clock.t += 10 * 60_000;
+
+    const sticky = await collect(router.stream(request({ callId: 'c1' })));
+    expect(metaOf(sticky)[0]?.provider).toBe('deepseek');
+
+    router.forgetCall('c1');
+    clock.t += 10 * 60_000;
+    const afterForget = await collect(router.stream(request({ callId: 'c1' })));
+    expect(metaOf(afterForget)[0]?.provider).toBe('google');
+  });
+});
+
 describe('buildRegistry', () => {
   it('creates entries only for providers with credentials', () => {
     expect(buildRegistry(loadConfig({}))).toEqual([]);
