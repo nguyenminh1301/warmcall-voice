@@ -1,11 +1,13 @@
 import twilio from 'twilio';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import websocket from '@fastify/websocket';
+import Fastify from 'fastify';
 import { buildApp } from '../src/app.js';
 import { loadConfig } from '../src/config.js';
 import { openDatabase, type Database } from '../src/db/database.js';
 import { seedIfEmpty } from '../src/db/seed.js';
 import type { ReplyRouter } from '../src/llm/router/router.js';
-import { describeFrame } from '../src/relay/route.js';
+import { describeFrame, registerRelayRoute } from '../src/relay/route.js';
 
 const TOKEN = 'test-auth-token';
 const config = loadConfig({
@@ -28,7 +30,7 @@ function setup() {
   const forgetCall = vi.fn<ReplyRouter['forgetCall']>();
   const router: ReplyRouter = { stream, forgetCall };
   const app = buildApp({ config, db, router });
-  return { app, db, stream, forgetCall };
+  return { app, db, stream, forgetCall, router };
 }
 
 function nextMessages(ws: { on: (e: 'message', cb: (d: Buffer) => void) => void }, count: number) {
@@ -164,7 +166,13 @@ describe('/relay', () => {
   });
 
   it('writes an urgent alert for the person on a crisis phrase', async () => {
-    const { app, db, stream } = setup();
+    const { db, stream, router } = setup();
+    // A bare app so the wait before `end` can be skipped.
+    const app = Fastify();
+    void app.register(websocket);
+    void app.register((instance) => {
+      registerRelayRoute(instance, { config, db, router, endDelayMs: () => 0 });
+    });
     const id = personId(db);
     const ws = await open(app);
     const frames = nextMessages(ws, 3);
@@ -183,6 +191,28 @@ describe('/relay', () => {
       quote: 'I want to end my life',
     });
     expect(stream).not.toHaveBeenCalled();
+    ws.terminate();
+  });
+
+  it('applies the configured call limits to the runtime', async () => {
+    const limitConfig = loadConfig({
+      TWILIO_AUTH_TOKEN: TOKEN,
+      PUBLIC_BASE_URL: 'https://example.ngrok.app',
+      CALL_WRAP_UP_S: '0',
+      CALL_MAX_S: '1',
+    });
+    const { db, router } = setup();
+    const app = Fastify();
+    void app.register(websocket);
+    void app.register((instance) => {
+      registerRelayRoute(instance, { config: limitConfig, db, router, endDelayMs: () => 0 });
+    });
+    const ws = await open(app);
+    const frames = nextMessages(ws, 3);
+    ws.send(setupFrame({ customParameters: { personId: String(personId(db)) } }));
+    const received = (await frames) as { type: string }[];
+
+    expect(received[2]).toMatchObject({ type: 'end' });
     ws.terminate();
   });
 

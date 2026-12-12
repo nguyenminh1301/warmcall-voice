@@ -5,5 +5,7 @@ export const CANNED = {
   retry: 'Sorry, I missed that. Could you say it again?',
   closeAfterFailures:
     "I'm having trouble on my end, so I'll let you go for now. Someone from Sunrise Care will call you back soon. Take care.",
+  timeUp:
+    'I need to let you go now, but it was lovely talking with you. Take care, and goodbye.',
   bridge: BRIDGE_LINE,
 } as const;

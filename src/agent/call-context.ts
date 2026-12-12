@@ -11,15 +11,24 @@ export interface CallContext {
   person?: Person;
   memory?: Memory;
   direction: 'inbound' | 'outbound' | 'browser' | 'text';
-  purpose: 'checkin' | 'inbound' | 'guest';
+  purpose: 'checkin' | 'inbound' | 'guest' | 'no_one_available';
   verified: boolean;
   verifyFailures: number;
   pendingAction?: PendingAction;
+  /** Latest notes saved about a guest, oldest first. Guests have no other memory. */
+  guestNotes?: string[];
+  /** Why a handoff found nobody, for `no_one_available` calls. */
+  handoffReason?: string;
+  /** Set when the time limit is close; the prompt then asks the agent to wrap up. */
+  wrappingUp?: boolean;
 }
+
+const GUEST_NOTES_SHOWN = 5;
 
 /**
  * Loads the person and memory for a call. Outbound calls start verified because
- * we dialed the registered number; every other direction must verify first.
+ * we dialed the registered number, and guests are always verified (they have no
+ * health data); every other call must verify first.
  */
 export function createCallContext(
   db: Database,
@@ -28,17 +37,31 @@ export function createCallContext(
     personId?: number;
     direction: CallContext['direction'];
     purpose: CallContext['purpose'];
+    handoffReason?: string;
   },
 ): CallContext {
   const person = input.personId === undefined ? undefined : getPerson(db, input.personId);
   const memory = person ? getMemory(db, person.id) : undefined;
+  const isGuest = person?.type === 'guest';
+  const guestNotes = isGuest
+    ? db
+        .prepare<[number, number], { text: string }>(
+          'SELECT text FROM notes WHERE person_id = ? ORDER BY created_at DESC, id DESC LIMIT ?',
+        )
+        .all(person.id, GUEST_NOTES_SHOWN)
+        .map((row) => row.text)
+        .reverse()
+    : undefined;
   return {
     callId: input.callId,
     person,
     memory,
     direction: input.direction,
     purpose: input.purpose,
-    verified: input.direction === 'outbound',
+    // Guests have no health data, so there is nothing to verify before using their own notes.
+    verified: input.direction === 'outbound' || isGuest,
     verifyFailures: 0,
+    ...(guestNotes === undefined ? {} : { guestNotes }),
+    ...(input.handoffReason === undefined ? {} : { handoffReason: input.handoffReason }),
   };
 }

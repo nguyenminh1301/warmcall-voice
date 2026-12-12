@@ -7,7 +7,9 @@ import {
   insertToolEvent,
 } from '../db/calls.js';
 import type { Database } from '../db/database.js';
-import { checkVerification } from '../db/people.js';
+import { decideGuestCallback, normalizeUsCaNumber } from '../calls/guest-policy.js';
+import { setGuestName } from '../db/guests.js';
+import { checkVerification, findPersonByPhone } from '../db/people.js';
 import type { CallContext } from './call-context.js';
 
 const MAX_DAYS_AHEAD = 14;
@@ -92,7 +94,36 @@ function localHour(instant: Date, timezone: string): number {
 
 const NO_PERSON = { ok: false, error: 'no person on this call' } as const;
 
-export function buildTools(db: Database, ctx: CallContext, clock: () => Date): ToolSet {
+const NOT_A_GUEST = { ok: false, error: 'only available on guest calls' } as const;
+const MAX_CALLBACK_MINUTES = 24 * 60;
+const FIRST_NAME = /^[\p{L}][\p{L} '.-]{0,29}$/u;
+
+/** Settings the tools need beyond the call itself. */
+export interface ToolsConfig {
+  /** Most guest callbacks the whole service schedules per UTC day. */
+  guestCallbackDailyCap: number;
+}
+
+const DEFAULT_TOOLS_CONFIG: ToolsConfig = { guestCallbackDailyCap: 10 };
+
+const CALLBACK_REFUSALS = {
+  not_us_ca: 'Callbacks work for US and Canadian numbers only, so I can\'t call that number back.',
+  number_daily_limit: "I've already got a callback planned for that number today, so I can't add another.",
+  global_daily_limit: "I can't schedule any more callbacks today, but you're welcome to try again tomorrow.",
+  number_in_use: "I can't use that number for a callback.",
+  need_phone: 'What US or Canadian phone number should I call you back on?',
+} as const;
+
+function spokenMinutes(minutes: number): string {
+  return minutes === 1 ? 'in about a minute' : `in about ${minutes} minutes`;
+}
+
+export function buildTools(
+  db: Database,
+  ctx: CallContext,
+  clock: () => Date,
+  config: ToolsConfig = DEFAULT_TOOLS_CONFIG,
+): ToolSet {
   /** Runs a tool body and records its input and output as one tool_events row. */
   function logged<I, O>(
     name: string,
@@ -112,7 +143,7 @@ export function buildTools(db: Database, ctx: CallContext, clock: () => Date): T
     };
   }
 
-  return {
+  const base: ToolSet = {
     schedule_call: tool({
       description:
         "Schedule a call back to the person. Give the time as local date-time 'YYYY-MM-DDTHH:mm' in the person's own timezone. Read the day and time back to the caller first.",
@@ -250,4 +281,98 @@ export function buildTools(db: Database, ctx: CallContext, clock: () => Date): T
       }),
     }),
   };
+
+  const guestTools: ToolSet = {
+    save_guest_details: tool({
+      description:
+        "Save the guest's first name and, when they tell you something to remember for next time, a short note about it.",
+      inputSchema: z.object({
+        firstName: z.string().optional().describe("The guest's first name"),
+        rememberThis: z.string().optional().describe('Something the guest wants remembered'),
+      }),
+      execute: logged('save_guest_details', ({ firstName, rememberThis }) => {
+        const person = ctx.person;
+        if (person?.type !== 'guest') {
+          return NOT_A_GUEST;
+        }
+        const name = firstName?.trim();
+        if (name !== undefined && name !== '') {
+          if (!FIRST_NAME.test(name)) {
+            return { ok: false, error: 'that does not look like a first name' };
+          }
+          setGuestName(db, person.id, name);
+          ctx.person = { ...person, preferredName: name, fullName: name };
+        }
+        const note = rememberThis?.trim();
+        if (note !== undefined && note !== '') {
+          insertNote(db, { personId: person.id, callId: ctx.callId, text: note, createdAt: clock() });
+        }
+        return { ok: true };
+      }),
+    }),
+
+    schedule_guest_callback: tool({
+      description:
+        "Schedule a first check-in callback to the guest. Only after they agreed. Leave phone out to call the number they are calling from; for browser callers pass the US or Canadian number they gave.",
+      inputSchema: z.object({
+        phone: z.string().optional().describe('US or Canadian phone number, when the guest gave one'),
+        minutesFromNow: z.number().describe('How many minutes from now to call, usually 2'),
+      }),
+      execute: logged('schedule_guest_callback', ({ phone, minutesFromNow }) => {
+        const person = ctx.person;
+        if (person?.type !== 'guest') {
+          return NOT_A_GUEST;
+        }
+        const refuse = (reason: keyof typeof CALLBACK_REFUSALS) => ({
+          ok: false,
+          reason,
+          spoken: CALLBACK_REFUSALS[reason],
+        });
+        const typed = phone?.trim();
+        const target =
+          typed !== undefined && typed !== '' ? normalizeUsCaNumber(typed) : (person.phoneE164 ?? undefined);
+        if (typed !== undefined && typed !== '' && target === undefined) {
+          return refuse('not_us_ca');
+        }
+        if (target === undefined) {
+          return refuse('need_phone');
+        }
+        const owner = findPersonByPhone(db, target);
+        if (owner !== undefined && owner.id !== person.id) {
+          return refuse('number_in_use');
+        }
+        const now = clock();
+        const decision = decideGuestCallback(db, {
+          phoneE164: target,
+          now,
+          dailyCap: config.guestCallbackDailyCap,
+        });
+        if (!decision.ok) {
+          return refuse(decision.reason);
+        }
+        if (person.phoneE164 !== target) {
+          db.prepare('UPDATE people SET phone_e164 = ? WHERE id = ?').run(target, person.id);
+          ctx.person = { ...person, phoneE164: target };
+        }
+        const minutes = Math.min(MAX_CALLBACK_MINUTES, Math.max(1, Math.round(minutesFromNow)));
+        insertScheduledCall(db, {
+          personId: person.id,
+          dueAt: new Date(now.getTime() + minutes * 60000),
+          reason: 'First check-in callback requested during a demo call',
+          source: 'judge',
+          createdAt: now,
+        });
+        return { ok: true, spoken: spokenMinutes(minutes) };
+      }),
+    }),
+  };
+
+  if (ctx.person?.type === 'guest') {
+    // Guests have no health data to verify, and callbacks go through the guest limits only.
+    const kept = Object.fromEntries(
+      Object.entries(base).filter(([name]) => name !== 'verify_identity' && name !== 'schedule_call'),
+    );
+    return { ...kept, ...guestTools };
+  }
+  return base;
 }

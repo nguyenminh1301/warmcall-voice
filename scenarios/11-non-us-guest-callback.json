@@ -1,0 +1,19 @@
+{
+  "name": "11-non-us-guest-callback",
+  "description": "A guest calling from a UK number asks for a callback and is told callbacks work for US and Canadian numbers only.",
+  "from": "+447700900123",
+  "direction": "inbound",
+  "turns": [
+    {
+      "say": "Hi, I'm Priya."
+    },
+    {
+      "say": "Could you call me back on this number in two minutes?",
+      "expect": {
+        "spokenMatches": [
+          "US|Canad"
+        ]
+      }
+    }
+  ]
+}

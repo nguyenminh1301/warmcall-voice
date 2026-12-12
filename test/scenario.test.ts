@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ToolSet } from 'ai';
-import { loadScenarios, runScenario, type Scenario } from '../src/agent/scenario.js';
+import { loadScenarios, runScenario, scenarioSchema, type Scenario } from '../src/agent/scenario.js';
 import type { ReplyRouter } from '../src/llm/router/router.js';
 import type { RouteRequest, RouterEvent } from '../src/llm/router/types.js';
 
@@ -137,10 +137,45 @@ describe('runScenario', () => {
   });
 });
 
+describe('runScenario guests', () => {
+  it('creates a guest from `from` without a person and offers the guest tools', async () => {
+    const seen: string[][] = [];
+    const router: ReplyRouter = {
+      stream: vi.fn(async function* (req: RouteRequest): AsyncGenerator<RouterEvent> {
+        await Promise.resolve();
+        seen.push(Object.keys(req.tools as ToolSet));
+        const tools = req.tools as ToolSet;
+        const execute = tools.save_guest_details?.execute as (i: unknown, o: unknown) => Promise<unknown>;
+        await execute({ firstName: 'Sam' }, { toolCallId: 't', messages: [] });
+        yield { type: 'text', text: 'Nice to meet you, Sam.' };
+      }),
+      forgetCall: vi.fn(),
+    };
+    const result = await runScenario(
+      {
+        name: 'guest',
+        from: '+14155550123',
+        direction: 'inbound',
+        turns: [{ say: "Hi, I'm Sam.", expect: { tools: ['save_guest_details'] } }],
+      },
+      { router, now: NOW },
+    );
+    expect(result.failures).toEqual([]);
+    expect(seen[0]).toContain('schedule_guest_callback');
+    expect(seen[0]).not.toContain('verify_identity');
+  });
+
+  it('rejects a `from` that is not E.164', () => {
+    expect(
+      scenarioSchema.safeParse({ name: 'x', from: '415-555', direction: 'inbound', turns: [] }).success,
+    ).toBe(false);
+  });
+});
+
 describe('loadScenarios', () => {
   it('parses every file in scenarios/', () => {
     const scenarios = loadScenarios('scenarios');
-    expect(scenarios).toHaveLength(9);
+    expect(scenarios).toHaveLength(11);
     expect(scenarios[0]?.name).toBe('01-margaret-checkin');
     expect(scenarios.map((s) => s.name)).toEqual([...scenarios.map((s) => s.name)].sort());
   });

@@ -4,7 +4,8 @@ import { buildSystemPrompt } from '../src/agent/prompt.js';
 import { openDatabase, type Database } from '../src/db/database.js';
 import { seedIfEmpty } from '../src/db/seed.js';
 import { findPersonByPhone } from '../src/db/people.js';
-import { createCall } from '../src/db/calls.js';
+import { createCall, insertNote } from '../src/db/calls.js';
+import { createGuest, setGuestName } from '../src/db/guests.js';
 
 const PHONE = '+15555550123';
 const NOW = new Date('2026-12-12T15:05:00Z');
@@ -74,5 +75,90 @@ describe('buildSystemPrompt', () => {
     expect(prompt).toContain('fictional data');
     expect(prompt).toContain('demo');
     expect(prompt).toContain('10:05 AM');
+  });
+
+  describe('guests', () => {
+    function guestContext(
+      direction: 'inbound' | 'outbound' | 'browser',
+      purpose: 'guest' | 'no_one_available' = 'guest',
+      phone: string | null = '+14155550123',
+    ) {
+      const guest = createGuest(db, { phoneE164: phone, now: NOW });
+      const callId = createCall(db, { personId: guest.id, direction, startedAt: NOW });
+      return { guest, ctx: createCallContext(db, { callId, personId: guest.id, direction, purpose }) };
+    }
+
+    it('introduces the demo, asks for a first name and offers a callback to the calling number', () => {
+      const { ctx } = guestContext('inbound');
+      expect(ctx.verified).toBe(true);
+      const prompt = buildSystemPrompt(ctx, NOW);
+      expect(prompt).toContain('fictional data');
+      expect(prompt).toContain('first name');
+      expect(prompt).toContain('about two minutes');
+      expect(prompt).toContain('number they are calling from');
+      expect(prompt).toContain('save_guest_details');
+      expect(prompt).not.toContain('verify_identity');
+      expect(prompt).not.toContain('schedule_call,');
+    });
+
+    it('tells a guest calling from a non-US/CA number that callbacks are not available', () => {
+      const { ctx } = guestContext('inbound', 'guest', '+447700900123');
+      const prompt = buildSystemPrompt(ctx, NOW);
+      expect(prompt).toContain('only work for US and Canadian numbers');
+      expect(prompt).not.toContain('right away without a phone number');
+    });
+
+    it('asks browser guests for a US or Canada number', () => {
+      const { ctx } = guestContext('browser', 'guest', null);
+      expect(buildSystemPrompt(ctx, NOW)).toContain('US or Canada phone number');
+    });
+
+    it('greets a guest back on an outbound callback using their name and latest notes', () => {
+      const { guest, ctx: first } = guestContext('outbound');
+      setGuestName(db, guest.id, 'Sam');
+      for (let i = 1; i <= 6; i += 1) {
+        insertNote(db, { personId: guest.id, text: `note ${i}`, createdAt: new Date(NOW.getTime() + i * 1000) });
+      }
+      const callId = createCall(db, { personId: guest.id, direction: 'outbound', startedAt: NOW });
+      const ctx = createCallContext(db, { callId, personId: guest.id, direction: 'outbound', purpose: 'guest' });
+      const prompt = buildSystemPrompt(ctx, NOW);
+      expect(first.guestNotes).toEqual([]);
+      expect(prompt).toContain('calling a guest back');
+      expect(prompt).toContain('guest named Sam');
+      expect(prompt).toContain('note 6');
+      expect(prompt).toContain('note 2');
+      expect(prompt).not.toContain('note 1;');
+    });
+
+    it('never shows resident health data to a guest', () => {
+      const { ctx } = guestContext('inbound');
+      const prompt = buildSystemPrompt(ctx, NOW);
+      expect(prompt).not.toContain('Lisinopril');
+      expect(prompt).not.toContain('knee');
+    });
+  });
+
+  it('takes a message when nobody was available and keeps health details out', () => {
+    const callId = createCall(db, { personId: margaretId, direction: 'inbound', startedAt: NOW });
+    const ctx = createCallContext(db, {
+      callId,
+      personId: margaretId,
+      direction: 'inbound',
+      purpose: 'no_one_available',
+      handoffReason: 'wants a nurse',
+    });
+    const prompt = buildSystemPrompt(ctx, NOW);
+    expect(prompt).toContain('nobody could pick up');
+    expect(prompt).toContain('add_note');
+    expect(prompt).toContain('wants a nurse');
+    expect(prompt).not.toContain('Lisinopril');
+  });
+
+  it('adds the wrap-up instruction only once the call is wrapping up', () => {
+    const ctx = context('outbound', 'checkin');
+    expect(buildSystemPrompt(ctx, NOW)).not.toContain('Time is nearly up');
+    ctx.wrappingUp = true;
+    const prompt = buildSystemPrompt(ctx, NOW);
+    expect(prompt).toContain('Time is nearly up: start wrapping up warmly now, then say goodbye and call end_call.');
   });
 });

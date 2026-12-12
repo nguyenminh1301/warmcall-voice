@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createCallContext, type CallContext } from '../src/agent/call-context.js';
 import { buildTools } from '../src/agent/tools.js';
 import { createCall } from '../src/db/calls.js';
+import { createGuest } from '../src/db/guests.js';
 import { openDatabase, type Database } from '../src/db/database.js';
 import { findPersonByPhone } from '../src/db/people.js';
 import { seedIfEmpty } from '../src/db/seed.js';
@@ -186,5 +187,108 @@ describe('call tools', () => {
     expect(rows.map((r) => r.name)).toEqual(['add_note', 'end_call', 'schedule_call']);
     expect(JSON.parse(rows[0]!.input_json)).toEqual({ text: 'a' });
     expect((JSON.parse(rows[2]!.output_json) as { ok: boolean }).ok).toBe(false);
+  });
+
+  describe('guest tools', () => {
+    function guestSetup(phone: string | null, cap = 10): number {
+      const guest = createGuest(db, { phoneE164: phone, now: NOW });
+      const callId = createCall(db, { personId: guest.id, direction: 'inbound', startedAt: NOW });
+      ctx = createCallContext(db, { callId, personId: guest.id, direction: 'inbound', purpose: 'guest' });
+      tools = buildTools(db, ctx, () => now, { guestCallbackDailyCap: cap });
+      return guest.id;
+    }
+
+    it('gives guests the guest tools and withholds identity and resident scheduling', () => {
+      guestSetup('+14155550123');
+      expect(Object.keys(tools)).toEqual(
+        expect.arrayContaining(['save_guest_details', 'schedule_guest_callback', 'add_note', 'end_call']),
+      );
+      expect(tools).not.toHaveProperty('verify_identity');
+      expect(tools).not.toHaveProperty('schedule_call');
+    });
+
+    it('gives residents no guest tools', () => {
+      expect(tools).not.toHaveProperty('save_guest_details');
+      expect(tools).not.toHaveProperty('schedule_guest_callback');
+    });
+
+    it('saves the first name and a note', async () => {
+      const id = guestSetup('+14155550123');
+      const out = await run('save_guest_details', { firstName: ' Sam ', rememberThis: 'Likes hiking' });
+      expect(out).toEqual({ ok: true });
+      expect(db.prepare('SELECT preferred_name FROM people WHERE id = ?').get(id)).toEqual({
+        preferred_name: 'Sam',
+      });
+      expect(ctx.person?.preferredName).toBe('Sam');
+      expect(db.prepare('SELECT text FROM notes WHERE person_id = ?').all(id)).toEqual([
+        { text: 'Likes hiking' },
+      ]);
+    });
+
+    it('rejects a first name that is not a name', async () => {
+      guestSetup('+14155550123');
+      const out = await run('save_guest_details', { firstName: 'Sam; DROP TABLE people' });
+      expect(out.ok).toBe(false);
+    });
+
+    it('schedules a callback to the number the guest is calling from', async () => {
+      const id = guestSetup('+14155550123');
+      const out = await run('schedule_guest_callback', { minutesFromNow: 2 });
+      expect(out).toEqual({ ok: true, spoken: 'in about 2 minutes' });
+      expect(
+        db.prepare('SELECT due_at, source, status FROM scheduled_calls WHERE person_id = ?').get(id),
+      ).toEqual({
+        due_at: new Date(NOW.getTime() + 120000).toISOString(),
+        source: 'judge',
+        status: 'pending',
+      });
+    });
+
+    it('raises a zero or negative delay to one minute', async () => {
+      guestSetup('+14155550123');
+      expect((await run('schedule_guest_callback', { minutesFromNow: 0 })).spoken).toBe('in about a minute');
+    });
+
+    it('stores a typed US number on a browser guest', async () => {
+      const id = guestSetup(null);
+      const out = await run('schedule_guest_callback', { phone: '(415) 555-0188', minutesFromNow: 2 });
+      expect(out.ok).toBe(true);
+      expect(db.prepare('SELECT phone_e164 FROM people WHERE id = ?').get(id)).toEqual({
+        phone_e164: '+14155550188',
+      });
+    });
+
+    it('asks a browser guest for a number when none is known', async () => {
+      guestSetup(null);
+      const out = await run('schedule_guest_callback', { minutesFromNow: 2 });
+      expect(out).toMatchObject({ ok: false, reason: 'need_phone' });
+    });
+
+    it('explains that only US and Canadian numbers work', async () => {
+      guestSetup('+447700900123');
+      const out = await run('schedule_guest_callback', { minutesFromNow: 2 });
+      expect(out).toMatchObject({ ok: false, reason: 'not_us_ca' });
+      expect(out.spoken).toMatch(/US and Canadian/);
+      expect(count('SELECT COUNT(*) AS n FROM scheduled_calls WHERE source = \'judge\'')).toBe(0);
+    });
+
+    it('never schedules a callback to a resident number', async () => {
+      guestSetup(null);
+      const out = await run('schedule_guest_callback', { phone: PHONE, minutesFromNow: 2 });
+      expect(out).toMatchObject({ ok: false });
+      expect(count('SELECT COUNT(*) AS n FROM scheduled_calls WHERE source = \'judge\'')).toBe(0);
+    });
+
+    it('allows one callback per number per day and honors the daily cap', async () => {
+      guestSetup('+14155550123');
+      expect((await run('schedule_guest_callback', { minutesFromNow: 2 })).ok).toBe(true);
+      expect(await run('schedule_guest_callback', { minutesFromNow: 2 })).toMatchObject({
+        reason: 'number_daily_limit',
+      });
+      guestSetup('+14155550199', 1);
+      expect(await run('schedule_guest_callback', { minutesFromNow: 2 })).toMatchObject({
+        reason: 'global_daily_limit',
+      });
+    });
   });
 });

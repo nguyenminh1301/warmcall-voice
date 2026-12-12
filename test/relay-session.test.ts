@@ -9,7 +9,7 @@ import type { ReplyRouter } from '../src/llm/router/router.js';
 import { AllProvidersFailedError } from '../src/llm/router/router.js';
 import type { RouteRequest, RouterEvent } from '../src/llm/router/types.js';
 import type { OutgoingMessage } from '../src/relay/protocol.js';
-import { RelaySession, type TurnRecord } from '../src/relay/session.js';
+import { RelaySession, isMutualGoodbye, speechDelayMs, type SetTimer, type TurnRecord } from '../src/relay/session.js';
 
 const prompt = (text: string, last = true): string =>
   JSON.stringify({ type: 'prompt', voicePrompt: text, lang: 'en-US', last });
@@ -43,7 +43,15 @@ function untilAborted(signal: AbortSignal): Promise<void> {
 
 type Script = (req: RouteRequest) => AsyncGenerator<RouterEvent>;
 
-function setup(script: Script, options: { now?: () => number; ctx?: Partial<CallContext> } = {}) {
+function setup(
+  script: Script,
+  options: {
+    now?: () => number;
+    ctx?: Partial<CallContext>;
+    endDelayMs?: (spokenText: string) => number;
+    setTimer?: SetTimer;
+  } = {},
+) {
   const sent: OutgoingMessage[] = [];
   const turns: TurnRecord[] = [];
   const requests: RouteRequest[] = [];
@@ -75,6 +83,8 @@ function setup(script: Script, options: { now?: () => number; ctx?: Partial<Call
     buildInstructions,
     tools,
     now: options.now,
+    endDelayMs: options.endDelayMs ?? (() => 0),
+    ...(options.setTimer === undefined ? {} : { setTimer: options.setTimer }),
     onTurn: (turn) => turns.push(turn),
     onCrisis,
     onAgentFailure,
@@ -410,6 +420,31 @@ describe('RelaySession pending actions', () => {
 
     expect(sent.at(-1)).toEqual({ type: 'end' });
   });
+
+  it('ends the call when both sides said goodbye even without end_call', async () => {
+    const farewell: Script = async function* () {
+      yield meta();
+      yield text('Goodbye Harold, take care!');
+    };
+    const { session, sent } = setup(farewell);
+    await session.handle(prompt('I have to go now. Goodbye!'));
+    expect(sent.at(-1)).toEqual({ type: 'end' });
+  });
+
+  it('keeps the call open when only one side said goodbye', async () => {
+    const { session, sent } = setup(simple);
+    await session.handle(prompt('Goodbye for now, but one more thing.'));
+    expect(sent.some((m) => m.type === 'end')).toBe(false);
+  });
+
+  it.each([
+    ['Bye!', 'Bye-bye, Margaret.', true],
+    ['Talk to you tomorrow.', 'Goodbye, talk soon!', true],
+    ['Goodbye', 'Before you go, did you eat lunch?', false],
+    ['My neighbor said goodbye to her cat', 'Oh, that sounds sad.', false],
+  ])('isMutualGoodbye(%j, %j) is %s', (user, reply, expected) => {
+    expect(isMutualGoodbye(user, reply)).toBe(expected);
+  });
 });
 
 describe('RelaySession failures', () => {
@@ -475,5 +510,108 @@ describe('RelaySession failures', () => {
 
     expect(sent[0]).toEqual({ type: 'text', token: CANNED.retry, last: false });
     expect(onAgentFailure).not.toHaveBeenCalled();
+  });
+});
+
+describe('RelaySession delayed end and time limit', () => {
+  /** A manual timer: callbacks run when the test calls `fire`. */
+  function manualTimer() {
+    const pending: { run: () => void; ms: number; cancelled: boolean }[] = [];
+    const setTimer: SetTimer = (run, ms) => {
+      const entry = { run, ms, cancelled: false };
+      pending.push(entry);
+      return () => {
+        entry.cancelled = true;
+      };
+    };
+    const fire = (): void => {
+      for (const entry of pending) if (!entry.cancelled) entry.run();
+    };
+    return { pending, setTimer, fire };
+  }
+
+  it('estimates speech time from the text length with a 15 second cap', () => {
+    expect(speechDelayMs('')).toBe(600);
+    expect(speechDelayMs('x'.repeat(100))).toBe(600 + 6500);
+    expect(speechDelayMs('x'.repeat(5000))).toBe(15000);
+  });
+
+  it('sends end for a crisis script only after the speech delay', async () => {
+    const timer = manualTimer();
+    const { session, sent } = setup(simple, {
+      endDelayMs: speechDelayMs,
+      setTimer: timer.setTimer,
+    });
+
+    await session.handle(prompt('I have chest pain'));
+
+    expect(sent.map((m) => m.type)).toEqual(['text', 'text']);
+    expect(timer.pending[0]?.ms).toBe(speechDelayMs(CRISIS_SCRIPTS.medical_emergency));
+    timer.fire();
+    expect(sent.at(-1)?.type).toBe('end');
+  });
+
+  it('delays end after the final reply of a pending action', async () => {
+    const timer = manualTimer();
+    const { session, sent, ctx } = setup(simple, {
+      endDelayMs: speechDelayMs,
+      setTimer: timer.setTimer,
+    });
+    ctx.pendingAction = { type: 'end', reason: 'goodbye' };
+
+    await session.handle(prompt('Bye'));
+
+    expect(sent.some((m) => m.type === 'end')).toBe(false);
+    expect(timer.pending[0]?.ms).toBe(speechDelayMs('Hello there'));
+    timer.fire();
+    expect(sent.at(-1)).toEqual({ type: 'end' });
+  });
+
+  it('does not send a delayed end after the session is closed', async () => {
+    const timer = manualTimer();
+    const { session, sent } = setup(simple, { endDelayMs: speechDelayMs, setTimer: timer.setTimer });
+    await session.handle(prompt('I have chest pain'));
+
+    session.close();
+    timer.fire();
+
+    expect(sent.some((m) => m.type === 'end')).toBe(false);
+  });
+
+  it('timeUp aborts a hanging reply, speaks the closing line and ends after speech', async () => {
+    const timer = manualTimer();
+    let signal: AbortSignal | undefined;
+    const { session, sent } = setup(
+      async function* (req) {
+        signal = req.signal;
+        yield meta();
+        await untilAborted(req.signal);
+      },
+      { endDelayMs: speechDelayMs, setTimer: timer.setTimer },
+    );
+
+    const pending = session.handle(prompt('Hello'));
+    await tick();
+    session.timeUp();
+    await pending;
+
+    expect(signal?.aborted).toBe(true);
+    expect(sent).toEqual([
+      { type: 'text', token: CANNED.timeUp, last: false },
+      { type: 'text', token: '', last: true },
+    ]);
+    timer.fire();
+    expect(sent.at(-1)).toEqual({ type: 'end' });
+    expect(session.history.at(-1)).toEqual({ role: 'assistant', content: CANNED.timeUp });
+  });
+
+  it('timeUp does nothing once the call is already ending', async () => {
+    const { session, sent } = setup(simple);
+    await session.handle(prompt('I have chest pain'));
+    const count = sent.length;
+
+    session.timeUp();
+
+    expect(sent).toHaveLength(count);
   });
 });

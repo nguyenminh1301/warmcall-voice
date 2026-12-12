@@ -46,6 +46,8 @@ export interface RelayRouteDeps {
   db: Database;
   router: ReplyRouter;
   clock?: () => Date;
+  /** Overrides the wait before `end` after a closing line; tests use it to skip the wait. */
+  endDelayMs?: (spokenText: string) => number;
 }
 
 /**
@@ -109,6 +111,14 @@ export function registerRelayRoute(app: FastifyInstance, deps: RelayRouteDeps): 
             send: (message) => socket.send(JSON.stringify(message)),
             log,
             logError: (error, message) => request.log.error({ err: error }, message),
+            limits: {
+              wrapUpS: config.CALL_WRAP_UP_S,
+              maxS: config.CALL_MAX_S,
+              guestWrapUpS: config.GUEST_CALL_WRAP_UP_S,
+              guestMaxS: config.GUEST_CALL_MAX_S,
+            },
+            guestCallbackDailyCap: config.GUEST_CALLBACK_DAILY_CAP,
+            ...(deps.endDelayMs === undefined ? {} : { endDelayMs: deps.endDelayMs }),
           },
           setup,
         );
