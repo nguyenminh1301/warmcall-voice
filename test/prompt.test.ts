@@ -108,6 +108,18 @@ describe('buildSystemPrompt', () => {
       expect(prompt).not.toContain('right away without a phone number');
     });
 
+    it('gives a guest callback the summary and open items written after the first call', () => {
+      const { guest } = guestContext('inbound');
+      db.prepare(
+        "INSERT INTO memory (person_id, profile_json, rolling_summary, open_items_json, updated_at) VALUES (?, '{}', ?, ?, ?)",
+      ).run(guest.id, 'Sam is baking for a niece on Saturday.', JSON.stringify(['Ask how the baking went']), NOW.toISOString());
+      const callId = createCall(db, { personId: guest.id, direction: 'outbound', startedAt: NOW });
+      const ctx = createCallContext(db, { callId, personId: guest.id, direction: 'outbound', purpose: 'guest' });
+      const prompt = buildSystemPrompt(ctx, NOW);
+      expect(prompt).toContain('baking for a niece');
+      expect(prompt).toContain('Ask how the baking went');
+    });
+
     it('asks browser guests for a US or Canada number', () => {
       const { ctx } = guestContext('browser', 'guest', null);
       expect(buildSystemPrompt(ctx, NOW)).toContain('US or Canada phone number');

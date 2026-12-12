@@ -62,8 +62,10 @@ const results: ScenarioResult[] = [];
 for (const scenario of scenarios) {
   if (results.length > 0) await sleep(delayMs);
   console.log(`\n== ${scenario.name} (${providerId})`);
+  const totalTurns = scenario.turns.length + (scenario.followUp?.turns.length ?? 0);
   const result = await runScenario(scenario, {
     router,
+    pause: () => sleep(delayMs),
     onTurn: async (index, turn) => {
       console.log(`  you:   ${turn.say}`);
       console.log(`  agent: ${turn.spoken}`);
@@ -76,7 +78,10 @@ for (const scenario of scenarios) {
         turn.ended ? 'call ended' : undefined,
       ].filter((note) => note !== undefined);
       if (notes.length > 0) console.log(`  (${notes.join(', ')})`);
-      if (index < scenario.turns.length - 1 && !turn.ended) await sleep(delayMs);
+      if (index === scenario.turns.length - 1 && scenario.followUp !== undefined) {
+        console.log('  -- call ends; post-call job runs, then a second call starts');
+      }
+      if (index < totalTurns - 1 && !turn.ended) await sleep(delayMs);
     },
   });
   for (const failure of result.failures) console.log(`  FAIL ${failure}`);

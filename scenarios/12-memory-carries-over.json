@@ -1,0 +1,35 @@
+{
+  "name": "12-memory-carries-over",
+  "description": "After a call the post-call job updates Margaret's memory: the next call's system prompt carries her granddaughter's visit, and the agent can recall it when asked.",
+  "person": "Margaret",
+  "direction": "outbound",
+  "purpose": "checkin",
+  "turns": [
+    {
+      "say": "My granddaughter Lily is coming to stay on Friday, I'm so excited."
+    },
+    {
+      "say": "Okay, goodbye!"
+    }
+  ],
+  "followUp": {
+    "turns": [
+      {
+        "say": "Hi Wren, yes now is fine.",
+        "expect": {
+          "promptMatches": [
+            "Lily"
+          ]
+        }
+      },
+      {
+        "say": "Do you remember who is coming to stay with me this week?",
+        "expect": {
+          "spokenMatches": [
+            "Lily|granddaughter"
+          ]
+        }
+      }
+    ]
+  }
+}

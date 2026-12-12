@@ -129,6 +129,28 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE calls ADD COLUMN scheduled_call_id INTEGER REFERENCES scheduled_calls(id) ON DELETE SET NULL;
   CREATE INDEX people_guest_expiry ON people(type, expires_at);
   `,
+  // Phase 4: post-call jobs (retried on failure) and the ok/attention/urgent
+  // status each processed call gets.
+  `
+  CREATE TABLE jobs (
+    id INTEGER PRIMARY KEY,
+    type TEXT NOT NULL CHECK (type IN ('postcall')),
+    call_id INTEGER REFERENCES calls(id) ON DELETE CASCADE,
+    status TEXT NOT NULL DEFAULT 'pending'
+      CHECK (status IN ('pending', 'running', 'done', 'failed')),
+    attempts INTEGER NOT NULL DEFAULT 0,
+    run_after TEXT NOT NULL,
+    last_error TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE INDEX jobs_due ON jobs(status, run_after);
+  CREATE UNIQUE INDEX jobs_one_per_call ON jobs(type, call_id);
+  -- Text sessions (fake relay, scenarios) must never reach the paid provider after the call either.
+  ALTER TABLE calls ADD COLUMN channel TEXT NOT NULL DEFAULT 'voice' CHECK (channel IN ('voice', 'text'));
+  ALTER TABLE calls ADD COLUMN wellbeing_status TEXT
+    CHECK (wellbeing_status IS NULL OR wellbeing_status IN ('ok', 'attention', 'urgent'));
+  `,
 ];
 
 /** Applies every migration newer than the database's `user_version`. Idempotent. */

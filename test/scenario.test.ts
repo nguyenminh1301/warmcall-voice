@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ToolSet } from 'ai';
 import { loadScenarios, runScenario, scenarioSchema, type Scenario } from '../src/agent/scenario.js';
 import type { ReplyRouter } from '../src/llm/router/router.js';
+import { VALID } from './postcall-fixtures.js';
 import type { RouteRequest, RouterEvent } from '../src/llm/router/types.js';
 
 type Step = { text: string; scheduleWhen?: string };
@@ -56,6 +57,20 @@ describe('runScenario', () => {
     );
     expect(result.passed).toBe(false);
     expect(result.failures).toEqual(['turn 1: spoken text should match /knee/i']);
+  });
+
+  it('checks the system prompt in force for a turn', async () => {
+    const { router } = scriptedRouter([{ text: 'Hello.' }, { text: 'Hello again.' }]);
+    const result = await runScenario(
+      scenario({
+        turns: [
+          { say: 'Hi', expect: { promptMatches: ['tomato seedlings'] } },
+          { say: 'Hi', expect: { promptMatches: ['a granddaughter named Lily'] } },
+        ],
+      }),
+      { router, now: NOW },
+    );
+    expect(result.failures).toEqual(['turn 2: system prompt should match /a granddaughter named Lily/i']);
   });
 
   it('checks tool input against a regex', async () => {
@@ -175,8 +190,60 @@ describe('runScenario guests', () => {
 describe('loadScenarios', () => {
   it('parses every file in scenarios/', () => {
     const scenarios = loadScenarios('scenarios');
-    expect(scenarios).toHaveLength(11);
+    expect(scenarios).toHaveLength(12);
     expect(scenarios[0]?.name).toBe('01-margaret-checkin');
     expect(scenarios.map((s) => s.name)).toEqual([...scenarios.map((s) => s.name)].sort());
+  });
+});
+
+describe('runScenario follow-up call', () => {
+  function recordingRouter(replies: string[]) {
+    const requests: RouteRequest[] = [];
+    const stream = vi.fn(async function* (req: RouteRequest): AsyncGenerator<RouterEvent> {
+      await Promise.resolve();
+      requests.push(req);
+      const reply = replies[requests.length - 1];
+      if (reply === undefined) throw new Error('no scripted reply left');
+      yield { type: 'meta', provider: 'fake', model: 'm', hedged: false, continued: false };
+      yield { type: 'text', text: reply };
+    });
+    const router: ReplyRouter = { stream, forgetCall: vi.fn() };
+    return { router, requests };
+  }
+
+  it('runs the post-call job on the dev class and carries memory into the second call', async () => {
+    const { router, requests } = recordingRouter([
+      'How wonderful!',
+      'Take care.',
+      JSON.stringify(VALID),
+      'How is Lily?',
+    ]);
+    const result = await runScenario(
+      scenario({
+        turns: [{ say: 'Lily visits Friday' }, { say: 'Goodbye' }],
+        followUp: { turns: [{ say: 'Hi Wren', expect: { spokenMatches: ['Lily'] } }] },
+      }),
+      { router, now: NOW },
+    );
+    expect(result.failures).toEqual([]);
+    expect(result.turns).toHaveLength(3);
+    expect(requests[2]?.taskClass).toBe('dev');
+    expect(requests[2]?.tools).toBeUndefined();
+    expect(requests[3]?.instructions).toContain('Doing well. Lily visits Friday.');
+    expect(requests[3]?.instructions).toContain('Lily visiting Friday');
+  });
+
+  it('fails the scenario when the post-call job cannot finish', async () => {
+    const { router } = recordingRouter(['Hi!', 'bad', 'bad', 'bad', 'unused']);
+    const result = await runScenario(
+      scenario({
+        turns: [{ say: 'Hello' }],
+        followUp: { turns: [{ say: 'Hi again', expect: { spokenMatches: ['Lily'] } }] },
+      }),
+      { router, now: NOW },
+    );
+    expect(result.passed).toBe(false);
+    expect(result.failures[0]).toContain('post-call job did not finish');
+    expect(result.turns).toHaveLength(1);
   });
 });

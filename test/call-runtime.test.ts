@@ -4,6 +4,7 @@ import { seedIfEmpty } from '../src/db/seed.js';
 import type { ReplyRouter } from '../src/llm/router/router.js';
 import { CANNED } from '../src/agent/canned.js';
 import type { OutgoingMessage } from '../src/relay/protocol.js';
+import { insertTurn } from '../src/db/calls.js';
 import { startCallRuntime, type CallRuntimeDeps } from '../src/relay/call-runtime.js';
 
 describe('startCallRuntime', () => {
@@ -42,6 +43,33 @@ describe('startCallRuntime', () => {
       .get(runtime.ctx.callId);
     expect(ended).toEqual({ status: 'completed', duration_s: 42 });
     expect(forgetCall).toHaveBeenCalledWith(runtime.callKey);
+  });
+});
+
+describe('startCallRuntime channel', () => {
+  it.each([
+    [{ direction: 'outbound', personId: '1', channel: 'text' }, 'text'],
+    [{ direction: 'text' }, 'text'],
+    [{ direction: 'inbound' }, 'voice'],
+  ])('stores %j as the %s channel', (customParameters, channel) => {
+    const db = openDatabase(':memory:');
+    seedIfEmpty(db, { now: new Date() });
+    const router: ReplyRouter = { stream: vi.fn<ReplyRouter['stream']>(), forgetCall: vi.fn() };
+    const runtime = startCallRuntime(
+      {
+        db,
+        router,
+        clock: () => new Date('2030-01-01T10:00:00Z'),
+        send: () => undefined,
+        log: () => undefined,
+        logError: () => undefined,
+      },
+      { callSid: 'CA9', customParameters },
+    );
+    expect(db.prepare('SELECT channel FROM calls WHERE id = ?').get(runtime.ctx.callId)).toEqual({
+      channel,
+    });
+    runtime.finish();
   });
 });
 
@@ -280,5 +308,40 @@ describe('startCallRuntime guests and purposes', () => {
       );
       expect(vi.getTimerCount()).toBe(0);
     });
+  });
+});
+
+describe('startCallRuntime post-call job', () => {
+  function run(withCallerTurn: boolean) {
+    const db = openDatabase(':memory:');
+    seedIfEmpty(db, { now: new Date() });
+    const runtime = startCallRuntime(
+      {
+        db,
+        router: { stream: vi.fn<ReplyRouter['stream']>(), forgetCall: vi.fn() },
+        clock: () => new Date('2030-01-01T10:00:00Z'),
+        send: () => undefined,
+        log: () => undefined,
+        logError: () => undefined,
+      },
+      { callSid: 'CA1', customParameters: { direction: 'outbound', personId: '1' } },
+    );
+    if (withCallerTurn) {
+      insertTurn(db, { callId: runtime.ctx.callId, idx: 0, role: 'user', text: 'Hello' });
+    }
+    runtime.finish();
+    return { db, callId: runtime.ctx.callId };
+  }
+
+  it('queues a post-call job when the caller spoke', () => {
+    const { db, callId } = run(true);
+    expect(db.prepare('SELECT call_id, status FROM jobs').all()).toEqual([
+      { call_id: callId, status: 'pending' },
+    ]);
+  });
+
+  it('queues nothing when the caller never spoke', () => {
+    const { db } = run(false);
+    expect(db.prepare('SELECT COUNT(*) AS n FROM jobs').get()).toEqual({ n: 0 });
   });
 });

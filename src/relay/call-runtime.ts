@@ -6,6 +6,7 @@ import { createCall, endCall, insertAlert, insertTurn } from '../db/calls.js';
 import type { Database } from '../db/database.js';
 import { findPersonByPhone, getPerson } from '../db/people.js';
 import type { ReplyRouter } from '../llm/router/router.js';
+import { enqueuePostCall } from '../postcall/jobs.js';
 import type { OutgoingMessage } from './protocol.js';
 import { RelaySession, type SetTimer, type TurnRecord } from './session.js';
 
@@ -107,6 +108,8 @@ export function startCallRuntime(deps: CallRuntimeDeps, setup: SetupFrame): Call
     db.prepare('SELECT 1 FROM scheduled_calls WHERE id = ?').get(scheduledCallId) !== undefined;
   const linkedScheduledId = scheduledExists ? scheduledCallId : undefined;
 
+  // Text sessions (fake relay, scenarios) stay on free models during and after the call.
+  const channel = direction === 'text' || params.channel === 'text' ? 'text' : 'voice';
   let callId: number;
   try {
     callId = createCall(db, {
@@ -114,12 +117,13 @@ export function startCallRuntime(deps: CallRuntimeDeps, setup: SetupFrame): Call
       direction,
       twilioSid: setup.callSid,
       scheduledCallId: linkedScheduledId,
+      channel,
       startedAt,
     });
   } catch (error) {
     // A reconnect or a repeated setup can reuse a call SID; keep the call without it.
     log('relay.duplicate_sid', { message: error instanceof Error ? error.message : String(error) });
-    callId = createCall(db, { personId: person?.id, direction, twilioSid: null, startedAt });
+    callId = createCall(db, { personId: person?.id, direction, twilioSid: null, channel, startedAt });
   }
 
   const recordTurn = (turn: TurnRecord): void => {
@@ -158,7 +162,7 @@ export function startCallRuntime(deps: CallRuntimeDeps, setup: SetupFrame): Call
     router,
     ctx,
     // Text sessions (the fake relay, scenarios) never use the paid provider.
-    taskClass: direction === 'text' || params.channel === 'text' ? 'dev' : 'conversation',
+    taskClass: channel === 'text' ? 'dev' : 'conversation',
     callKey,
     buildInstructions: () => buildSystemPrompt(ctx, clock()),
     tools: buildTools(db, ctx, clock, {
@@ -229,6 +233,11 @@ export function startCallRuntime(deps: CallRuntimeDeps, setup: SetupFrame): Call
         });
       } catch (error) {
         logError(error, 'failed to end call');
+      }
+      try {
+        enqueuePostCall(db, callId, endedAt);
+      } catch (error) {
+        logError(error, 'failed to queue post-call job');
       }
       router.forgetCall(callKey);
     },
