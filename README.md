@@ -9,13 +9,14 @@
   <a href="#try-it">Try it</a> ·
   <a href="#features">Features</a> ·
   <a href="#how-it-works">How it works</a> ·
+  <a href="docs/ARCHITECTURE.md">Architecture</a> ·
   <a href="#running-it-yourself">Running it yourself</a> ·
   <a href="docs/DESIGN.md">Design</a>
 </p>
 
-WarmCall Voice is a phone agent for care organizations. It calls people who live alone or are recovering at the times their coordinator sets, answers when they call back, remembers what they said last time, and hands the call to a person when something is wrong.
+WarmCall Voice is a phone agent for care organizations. It calls people who live alone or are recovering at the times their coordinator sets, answers when they call back, remembers what they said last time, and hands the call to a person when something is wrong. It is built on Twilio ConversationRelay for the Twilio Voice AI Hackathon.
 
-Status: in development for the Twilio Voice AI Hackathon. All people and data in the demo are fictional. It is not a medical device.
+All people and data in the demo are fictional. WarmCall is not a medical device, is not HIPAA compliant, and the agent never gives medical advice. Do not tell it real health information.
 
 ## Contents
 
@@ -23,20 +24,63 @@ Status: in development for the Twilio Voice AI Hackathon. All people and data in
 - [Features](#features)
 - [How it works](#how-it-works)
 - [Running it yourself](#running-it-yourself)
+- [Deploying](#deploying)
 - [Documentation](#documentation)
 - [License](#license)
 
 ## Try it
 
-Phone number and demo links will be published at go-live.
+You can be talking to Wren, the agent, in under a minute:
+
+| Way in | Where |
+|--------|-------|
+| Phone | Call the demo number given in the hackathon submission (a US number; US and Canadian callers can also get a callback). |
+| Browser | Open the service URL (the Try-it page at `/`) and press the call button. No account needed. |
+| Coordinator dashboard | `/app` on the same URL. Admin actions and the live call view need the admin token from the submission. |
+
+Things to say:
+
+- "Call me back in two minutes." Wren asks for your first name and something to remember, then calls you back (US and Canadian numbers) and picks up from what you said.
+- "I fell and can't get up." A fixed safety script plays, the call is handed to a coordinator and an urgent alert is raised.
+- "Can I talk to a person?" Wren hands the call to the coordinator's browser. The coordinator hears who is calling and why before being connected. If nobody answers, Wren takes a message.
+
+To see the coordinator side, open `/app/handoff` in a second window with the admin token before you ask for a person.
 
 ## Features
 
-To be written as features land.
+- Scheduled outbound check-in calls, with retries for no answer or busy and an alert when a person cannot be reached.
+- Inbound calls recognized by caller ID. An identity check (birth year) comes before any health detail is repeated.
+- Memory across calls: a profile, a rolling summary and open items that the next call follows up on.
+- Voice tools: reschedule ("call me at 6 tomorrow"), take a note, flag a concern with the caller's own words, transfer to a human, end the call.
+- Warm handoff to a coordinator in the browser, with the reason read aloud before the caller is bridged.
+- Interruptions, with history that keeps only what the caller heard.
+- An LLM router over Gemini, DeepSeek and OpenRouter that picks the fastest healthy provider, hedges slow ones and continues a reply on another provider if a stream dies.
+- Post-call analysis: summary, mood, sleep, meals, pain, medication, concerns with quotes, an ok/attention/urgent status and the next check-in.
+- Coordinator dashboard: live transcript with per-turn latency and the model that answered, call history, alerts, residents with editable memory, schedule, weekly report, model health and spend status.
+- Guardrails: crisis phrase detection, US/Canada-only callbacks, daily caps and a spend guard that stops outbound calls before the Twilio budget runs out.
 
 ## How it works
 
-See [docs/DESIGN.md](docs/DESIGN.md) until the architecture section is written.
+One Node.js 22 TypeScript process (Fastify) serves everything. Twilio sends call webhooks to `/twiml/*`, and ConversationRelay connects to the `/relay` WebSocket, where each call gets a session that streams LLM text back for Twilio to speak. A scheduler places due outbound calls, and a post-call worker turns each transcript into memory and alerts. SQLite holds all state, and the React dashboard is served as static files by the same process.
+
+```mermaid
+flowchart LR
+  P[Phone or browser] --> T[Twilio Voice and ConversationRelay]
+  T -->|webhooks| H[HTTP routes]
+  T <-->|wss /relay| S[Call session]
+  S --> R[LLM router]
+  R --> G[Gemini]
+  R --> D[DeepSeek]
+  R --> O[OpenRouter]
+  H --> DB[(SQLite)]
+  S --> DB
+  SC[Scheduler] -->|Calls API| T
+  W[Post-call worker] --> R
+  W --> DB
+  DB -->|events over SSE| UI[Dashboard and Try-it page]
+```
+
+Details are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Running it yourself
 
@@ -106,6 +150,7 @@ npm run check-secrets
 
 ## Documentation
 
+- [Architecture](docs/ARCHITECTURE.md)
 - [Design](docs/DESIGN.md)
 - [Master plan](docs/MASTER_PLAN.md)
 - [Brand](docs/brand/README.md)

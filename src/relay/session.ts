@@ -70,8 +70,13 @@ export interface RelaySessionOptions {
   onAgentFailure?: () => void;
   /** Delay before `end` is sent after the given spoken text; defaults to `speechDelayMs`. */
   endDelayMs?: (spokenText: string) => number;
-  /** Timer used for the delayed `end`; replaced in tests. */
+  /** Timer used for the delayed `end` and the silence checks; replaced in tests. */
   setTimer?: SetTimer;
+  /**
+   * Seconds of silence after the agent stops speaking before it asks whether the
+   * caller is still there; 0 or unset turns the silence checks off.
+   */
+  silencePromptS?: number;
 }
 
 const FAREWELL = /\b(good-?bye|bye(?:-bye)?|talk (?:to you )?(?:soon|later|tomorrow))\b/i;
@@ -106,6 +111,16 @@ const CLAUSE_BOUNDARY = /[,.;:?!]\s+/g;
 /** Buffered router text is sent at the latest once it reaches this many characters. */
 const MAX_BUFFERED_CHARS = 60;
 
+/**
+ * True when a relay `error` frame describes a failure the call cannot recover from.
+ * Other error frames are logged and counted while the call carries on.
+ */
+export function isFatalRelayError(description: string): boolean {
+  return /fatal|unrecoverable|unauthori[sz]ed|authentication|unsupported|invalid (?:voice|language|configuration)/i.test(
+    description,
+  );
+}
+
 /** Tools that finish the call; the model must not speak after calling them. */
 const STOP_AFTER_TOOLS = ['transfer_to_human', 'end_call'];
 
@@ -136,7 +151,12 @@ export class RelaySession {
   /** Filler heard since the last reply; it is joined to the next prompt. */
   private heldFiller = '';
   private ended = false;
+  private closed = false;
   private cancelEnd: (() => void) | undefined;
+  private cancelSilence: (() => void) | undefined;
+  /** Silence checks the caller has not answered yet. */
+  private silenceChecks = 0;
+  private errorFrames = 0;
 
   constructor(options: RelaySessionOptions) {
     this.opts = options;
@@ -156,6 +176,11 @@ export class RelaySession {
     return this.sid;
   }
 
+  /** Number of `error` frames the relay has sent during this call. */
+  get relayErrors(): number {
+    return this.errorFrames;
+  }
+
   /** Handles one raw frame; resolves when the work it started (including a reply stream) is done. */
   async handle(raw: string): Promise<void> {
     const message = parseIncoming(raw);
@@ -169,24 +194,39 @@ export class RelaySession {
         this.sid = message.callSid;
         return;
       case 'prompt':
-        if (!message.last) return;
+        // Any sign of the caller restarts the silence timer, even a partial prompt.
+        this.silenceChecks = 0;
+        if (!message.last) {
+          this.armSilence('');
+          return;
+        }
         if (isFiller(message.voicePrompt)) {
           // A hesitation is not a turn: keep it for the next prompt and let any reply continue.
           this.heldFiller = `${this.heldFiller} ${message.voicePrompt.trim()}`.trim();
           this.log('relay.filler_held', { length: message.voicePrompt.length });
+          this.armSilence('');
           return;
         }
+        this.disarmSilence();
         await this.respond(this.takeFiller(message.voicePrompt), true);
         return;
       case 'interrupt':
+        this.silenceChecks = 0;
         this.interrupt(message.utteranceUntilInterrupt);
+        this.armSilence('');
         return;
       case 'dtmf':
         this.log('relay.dtmf', { digit: message.digit });
+        this.silenceChecks = 0;
+        this.disarmSilence();
         await this.respond(`(Caller pressed ${message.digit})`, false);
         return;
       case 'error':
-        this.log('relay.error', { description: message.description });
+        this.errorFrames += 1;
+        this.log('relay.error', { description: message.description, count: this.errorFrames });
+        if (isFatalRelayError(message.description)) {
+          this.closeAfterFailure('');
+        }
         return;
     }
   }
@@ -206,13 +246,56 @@ export class RelaySession {
     if (line === '') return;
     this.messages.push({ role: 'assistant', content: line });
     this.emit({ role: 'assistant', text: line, interrupted: false, hedged: false, fallback: false });
+    this.armSilence(line);
   }
 
-  /** Aborts any in-flight reply; call when the socket closes. */
+  /**
+   * Aborts any in-flight reply and stops every timer; call when the socket closes.
+   * What the caller had already been sent of an unfinished reply is stored as an interrupted turn.
+   */
   close(): void {
+    this.closed = true;
     this.abortActive();
     this.cancelEnd?.();
     this.cancelEnd = undefined;
+    this.disarmSilence();
+  }
+
+  private disarmSilence(): void {
+    this.cancelSilence?.();
+    this.cancelSilence = undefined;
+  }
+
+  /** Starts the silence timer, counted from when `spokenText` has been spoken. */
+  private armSilence(spokenText: string): void {
+    this.disarmSilence();
+    const seconds = this.opts.silencePromptS ?? 0;
+    if (seconds <= 0 || this.ended || this.closed) return;
+    const delay = (spokenText === '' ? 0 : speechDelayMs(spokenText)) + seconds * 1000;
+    this.cancelSilence = (this.opts.setTimer ?? defaultSetTimer)(() => this.onSilence(), delay);
+  }
+
+  /** Says a fixed line and records it as an assistant turn. */
+  private sayFixed(line: string): void {
+    this.speak(line);
+    this.messages.push({ role: 'assistant', content: line });
+    this.emit({ role: 'assistant', text: line, interrupted: false, hedged: false, fallback: false });
+  }
+
+  /** Two gentle checks, then a goodbye: the caller has not said anything since the agent spoke. */
+  private onSilence(): void {
+    this.cancelSilence = undefined;
+    if (this.ended || this.closed || this.active) return;
+    this.silenceChecks += 1;
+    this.log('relay.silence', { checks: this.silenceChecks });
+    if (this.silenceChecks > 2) {
+      this.sayFixed(CANNED.silenceGoodbye);
+      this.endAfterSpeech(CANNED.silenceGoodbye);
+      return;
+    }
+    const line = this.silenceChecks === 1 ? CANNED.stillThere : CANNED.stillThereAgain;
+    this.sayFixed(line);
+    this.armSilence(line);
   }
 
   /**
@@ -298,7 +381,7 @@ export class RelaySession {
   }
 
   private async respond(userText: string, detectCrises: boolean): Promise<void> {
-    if (this.ended) return;
+    if (this.ended || this.closed) return;
     this.abortActive();
     this.messages.push({ role: 'user', content: userText });
     this.emit({ role: 'user', text: userText, interrupted: false, hedged: false, fallback: false });
@@ -324,6 +407,7 @@ export class RelaySession {
   /** Stops handling the call now and sends `end` once `spokenText` has been spoken. */
   private endAfterSpeech(spokenText: string, handoff?: { reason: string; reasonCode: HandoffReasonCode; summary: string }): void {
     this.ended = true;
+    this.disarmSilence();
     const send = (): void => {
       this.cancelEnd = undefined;
       this.opts.send(
@@ -494,8 +578,16 @@ export class RelaySession {
         fallback: reply.continued,
         failed: true,
       });
+      this.armSilence(line);
       return;
     }
+    this.closeAfterFailure(partial);
+  }
+
+  /** Says the "I'll let you go" line, raises the agent-failure alert and ends the call. */
+  private closeAfterFailure(partial: string): void {
+    if (this.ended || this.closed) return;
+    this.abortActive();
     const line = CANNED.closeAfterFailures;
     this.speak(line);
     this.messages.push({ role: 'assistant', content: partial + line });
@@ -515,7 +607,10 @@ export class RelaySession {
     const { ctx } = this.opts;
     let spoken = reply.spoken;
     const action = ctx.pendingAction ?? (isMutualGoodbye(this.lastUserText, spoken) ? GOODBYE : undefined);
-    if (action === undefined) return;
+    if (action === undefined) {
+      this.armSilence(spoken);
+      return;
+    }
     ctx.pendingAction = undefined;
     if (spoken.trim() === '') {
       // Generation stops after the tool call, so a silent reply would end the call in silence.

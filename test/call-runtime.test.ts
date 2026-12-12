@@ -438,3 +438,96 @@ describe('startCallRuntime greeting', () => {
     expect(db.prepare('SELECT COUNT(*) AS n FROM turns WHERE call_id = ?').get(runtime.ctx.callId)).toEqual({ n: 0 });
   });
 });
+
+describe('startCallRuntime hang-up during a reply', () => {
+  it('stores the partial reply as interrupted, ends the call once and queues post-call work', async () => {
+    const db = openDatabase(':memory:');
+    seedIfEmpty(db, { now: new Date() });
+    const forgetCall = vi.fn<ReplyRouter['forgetCall']>();
+    const router: ReplyRouter = {
+      stream: (req) =>
+        (async function* () {
+          await Promise.resolve();
+          yield { type: 'meta' as const, provider: 'google', model: 'm', hedged: false, continued: false };
+          yield { type: 'text' as const, text: 'Glad you called, ' };
+          await new Promise<void>((resolve) => req.signal?.addEventListener('abort', () => resolve()));
+        })(),
+      forgetCall,
+    };
+    const sent: OutgoingMessage[] = [];
+    const runtime = startCallRuntime(
+      {
+        db,
+        router,
+        clock: () => new Date('2030-01-01T10:00:00Z'),
+        send: (message) => sent.push(message),
+        log: () => undefined,
+        logError: () => undefined,
+      },
+      { callSid: 'CAhang', customParameters: { direction: 'outbound', personId: '1' } },
+    );
+
+    const handled = runtime.session.handle(
+      JSON.stringify({ type: 'prompt', voicePrompt: 'Hello', lang: 'en-US', last: true }),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    runtime.finish();
+    runtime.finish();
+    await handled;
+
+    const turns = db
+      .prepare('SELECT role, text, interrupted FROM turns WHERE call_id = ? ORDER BY idx')
+      .all(runtime.ctx.callId);
+    expect(turns).toEqual([
+      { role: 'user', text: 'Hello', interrupted: 0 },
+      { role: 'assistant', text: 'Glad you called, ', interrupted: 1 },
+    ]);
+    expect(
+      db.prepare('SELECT status FROM calls WHERE id = ?').get(runtime.ctx.callId),
+    ).toEqual({ status: 'completed' });
+    expect(
+      db
+        .prepare("SELECT COUNT(*) AS n FROM jobs WHERE type = 'postcall' AND call_id = ?")
+        .get(runtime.ctx.callId),
+    ).toEqual({ n: 1 });
+    expect(forgetCall).toHaveBeenCalledTimes(1);
+    expect(sent.some((message) => message.type === 'end')).toBe(false);
+  });
+});
+
+describe('startCallRuntime silence checks', () => {
+  it('asks if the caller is still there after the configured silence on voice calls only', () => {
+    const pending: number[] = [];
+    const setTimer = (_run: () => void, ms: number) => {
+      pending.push(ms);
+      return () => undefined;
+    };
+    const build = (customParameters: Record<string, string>) => {
+      const db = openDatabase(':memory:');
+      seedIfEmpty(db, { now: new Date() });
+      const runtime = startCallRuntime(
+        {
+          db,
+          router: { stream: vi.fn<ReplyRouter['stream']>(), forgetCall: vi.fn() },
+          clock: () => new Date('2030-01-01T10:00:00Z'),
+          send: () => undefined,
+          log: () => undefined,
+          logError: () => undefined,
+          limits: { wrapUpS: 0, maxS: 0, guestWrapUpS: 0, guestMaxS: 0 },
+          silencePromptS: 10,
+          setTimer,
+        },
+        { callSid: 'CAs', customParameters },
+      );
+      runtime.session.recordGreeting('Hi there.');
+    };
+
+    build({ direction: 'inbound', personId: '1' });
+    expect(pending).toHaveLength(1);
+    expect(pending[0]).toBeGreaterThanOrEqual(10_000);
+
+    pending.length = 0;
+    build({ direction: 'text' });
+    expect(pending).toEqual([]);
+  });
+});

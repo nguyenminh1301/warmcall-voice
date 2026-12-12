@@ -108,7 +108,10 @@ export function registerRelayRoute(app: FastifyInstance, deps: RelayRouteDeps): 
             db,
             router,
             clock,
-            send: (message) => socket.send(JSON.stringify(message)),
+            send: (message) => {
+              // A reply that was still streaming when the caller hung up has nowhere to go.
+              if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(message));
+            },
             log,
             logError: (error, message) => request.log.error({ err: error }, message),
             limits: {
@@ -118,6 +121,7 @@ export function registerRelayRoute(app: FastifyInstance, deps: RelayRouteDeps): 
               guestMaxS: config.GUEST_CALL_MAX_S,
             },
             guestCallbackDailyCap: config.GUEST_CALLBACK_DAILY_CAP,
+            silencePromptS: config.SILENCE_PROMPT_S,
             ...(deps.endDelayMs === undefined ? {} : { endDelayMs: deps.endDelayMs }),
           },
           setup,
