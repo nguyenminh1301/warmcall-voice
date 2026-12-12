@@ -79,11 +79,24 @@ function guestMemory(preferredName: string): Memory {
   };
 }
 
+const PERSON_REQUEST =
+  /\b(real|live|actual)\s+(person|people|human)\b|\b(a|the)\s+(person|human)\b|\b(speak|talk)(ing)?\s+(to|with)\s+(someone|somebody|anyone|staff|the team|a nurse)\b|\b(transfer(red)?|connect(ed)?)\b|\bsomeone from the team\b/i;
+const OTHER_SUBSTANCE =
+  /\b(pain|fell|fall|chest|breath|dizzy|bleeding|hurt|scared|afraid|confus\w*|lonel\w*|alone|sad|depress\w*|medic\w*|pills?|unsafe)\b/i;
+
+/** True when a concern only says the caller wanted a person or ended the call; the handoff covers it. */
+function onlyWantsPerson(concern: { reason: string; quote: string }): boolean {
+  if (OTHER_SUBSTANCE.test(concern.reason)) return false;
+  return PERSON_REQUEST.test(concern.reason) || (PERSON_REQUEST.test(concern.quote) && !OTHER_SUBSTANCE.test(concern.quote));
+}
+
 /** Writes the result of one call's extraction into the database in a single transaction. */
 export function applyPostCall(db: Database, callId: number, result: PostCall, now: Date): void {
   db.transaction(() => {
     const call = db
-      .prepare<[number], { person_id: number | null }>('SELECT person_id FROM calls WHERE id = ?')
+      .prepare<[number], { person_id: number | null; handoff_status: string | null }>(
+        'SELECT person_id, handoff_status FROM calls WHERE id = ?',
+      )
       .get(callId);
     if (!call) return;
     const person = call.person_id === null ? undefined : getPerson(db, call.person_id);
@@ -97,6 +110,7 @@ export function applyPostCall(db: Database, callId: number, result: PostCall, no
           .filter((quote) => quote !== ''),
       );
       for (const concern of result.concerns) {
+        if (call.handoff_status !== null && onlyWantsPerson(concern)) continue;
         const quote = squash(concern.quote);
         if (quote !== '' && known.has(quote)) continue;
         known.add(quote);

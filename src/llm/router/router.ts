@@ -1,4 +1,5 @@
 import {
+  hasToolCall,
   stepCountIs,
   streamText,
   type LanguageModelUsage,
@@ -406,7 +407,10 @@ export class LlmRouter implements ReplyRouter {
       instructions: req.instructions,
       messages,
       ...(gatedTools === undefined ? {} : { tools: gatedTools }),
-      stopWhen: stepCountIs(req.maxSteps ?? 3),
+      stopWhen: [
+        stepCountIs(req.maxSteps ?? 3),
+        ...(req.stopAfterTools ?? []).map((name) => hasToolCall(name)),
+      ],
       maxRetries: 0,
       abortSignal: controller.signal,
       // Failures arrive as `error` parts, which the router handles itself.

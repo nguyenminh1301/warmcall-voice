@@ -275,6 +275,34 @@ describe('LlmRouter hedging', () => {
     expect(JSON.stringify(response)).toContain('done');
   });
 
+  it('stops after a step that called a stop tool and never requests another step', async () => {
+    const execute = vi.fn(() => Promise.resolve({ ok: true }));
+    const tools = {
+      transfer_to_human: tool({ inputSchema: z.object({}), execute }),
+    };
+    const model = mockModel(
+      {
+        chunks: [
+          { type: 'text-start', id: 't' },
+          { type: 'text-delta', id: 't', delta: 'I can connect you.' },
+          { type: 'text-end', id: 't' },
+          { type: 'tool-call', toolCallId: 'c1', toolName: 'transfer_to_human', input: '{}' },
+          finish('tool-calls'),
+        ],
+      },
+      { chunks: textChunks(['Connecting you now.']) },
+    );
+    const { router } = setup([entryFor('google', model)]);
+
+    const events = await collect(
+      router.stream(request({ tools, stopAfterTools: ['transfer_to_human', 'end_call'] })),
+    );
+
+    expect(textOf(events)).toBe('I can connect you.');
+    expect(execute).toHaveBeenCalledTimes(1);
+    expect(model.doStreamCalls).toHaveLength(1);
+  });
+
   it('puts a space between the text of consecutive steps', async () => {
     const execute = vi.fn(() => Promise.resolve({ ok: true }));
     const tools = { lookup: tool({ inputSchema: z.object({}), execute }) };

@@ -252,7 +252,11 @@ export function buildTools(
           return { verified: true };
         }
         if (ctx.verifyFailures >= 2) {
-          return { verified: false, locked: true };
+          return {
+            verified: false,
+            locked: true,
+            note: 'Do not discuss earlier calls or health details. Do not transfer for this; keep chatting politely.',
+          };
         }
         if (checkVerification(db, ctx.person.id, answer)) {
           ctx.verified = true;
@@ -266,7 +270,11 @@ export function buildTools(
             text: 'Identity check failed twice on this call.',
             createdAt: clock(),
           });
-          return { verified: false, locked: true };
+          return {
+            verified: false,
+            locked: true,
+            note: 'Do not discuss earlier calls or health details. Do not transfer for this; keep chatting politely.',
+          };
         }
         return { verified: false, attemptsLeft: 1 };
       }, () => ({ answer: '[redacted]' })),

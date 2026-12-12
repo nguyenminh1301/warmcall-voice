@@ -77,7 +77,7 @@ Reply with ONE JSON object and nothing else: no markdown, no code fences, no com
 Rules:
 - Use only what the caller said. Do not diagnose and do not guess.
 - Set loneliness only from what the caller said in answer to naturally asked questions about company or feeling alone; otherwise "unknown". It is a signal, never a diagnosis.
-- Each concern quote must be the caller's exact words from the transcript. Add a concern only for something that deserves the care team's attention.
+- Each concern quote must be the caller's exact words from the transcript. Add a concern only for something that deserves the care team's attention. Asking for a person, asking to be transferred, or ending the call is never a concern by itself: transfers and callbacks are tracked separately, so do not raise a concern about them.
 - rollingSummary replaces the previous summary: rewrite it to cover the recent calls including this one, in a few short sentences.
 - openItemsAdd lists new things to follow up on in a later call. openItemsClose lists previous open items that this call resolved, copied exactly as written in the list you were given.
 - A line "(identity answer withheld)" is intentionally hidden; ignore it.`;

@@ -35,6 +35,7 @@ All notable changes to this project are documented here.
 
 ### Fixed
 
+- Wren no longer announces a transfer or goodbye twice: generation stops right after `transfer_to_human` or `end_call`, and if the model called the tool without saying anything a fixed line is spoken first. Asking for a person is no longer recorded as a concern after the call (the handoff and callback task already track it), and a caller who fails the identity check twice is not transferred just for that.
 - The agent no longer says "The call has ended" (or describes a tool) after `end_call`, text from the step after a tool call is separated from the previous sentence by a space instead of running into it, and post-call memory no longer lists the same open item twice when the model rewords one that already exists. All three were seen on a real browser call.
 - The dashboard fills wide screens instead of leaving the right side empty (the page had a fixed 1280 px cap), card rows and grids grow with the window, and the layout works on tablets and phones: below 1024 px the sidebar becomes a menu drawer, the phone top bar keeps sign-in reachable, the public navigation collapses into a menu, the hero heading scales down, tables scroll inside their cards, and no page scrolls sideways at 375 px.
 

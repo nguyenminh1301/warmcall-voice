@@ -100,6 +100,39 @@ describe('applyPostCall', () => {
     expect(status?.wellbeing_status).toBe('urgent');
   });
 
+  describe('requests for a person', () => {
+    const wantsPerson = {
+      level: 'attention' as const,
+      reason: 'Caller repeatedly asked for a real person',
+      quote: 'I want a real person',
+    };
+    const real = { level: 'urgent' as const, reason: 'Chest pain', quote: 'my chest hurts' };
+
+    it('skips a concern that only asks for a person when a handoff was requested', () => {
+      const { db, person } = setup();
+      const callId = newCall(db, person.id);
+      db.prepare("UPDATE calls SET handoff_status = 'requested' WHERE id = ?").run(callId);
+      applyPostCall(db, callId, result({ concerns: [wantsPerson, real] }), NOW);
+      expect(alerts(db, callId).map((alert) => alert.quote)).toEqual(['my chest hurts']);
+    });
+
+    it('keeps the concern when the call has no handoff', () => {
+      const { db, person } = setup();
+      const callId = newCall(db, person.id);
+      applyPostCall(db, callId, result({ concerns: [wantsPerson] }), NOW);
+      expect(alerts(db, callId)).toHaveLength(1);
+    });
+
+    it('keeps a concern that mixes a person request with a real symptom', () => {
+      const { db, person } = setup();
+      const callId = newCall(db, person.id);
+      db.prepare("UPDATE calls SET handoff_status = 'requested' WHERE id = ?").run(callId);
+      const mixed = { level: 'urgent' as const, reason: 'Asked for a real person because of chest pain', quote: 'get me a real person, my chest hurts' };
+      applyPostCall(db, callId, result({ concerns: [mixed] }), NOW);
+      expect(alerts(db, callId)).toHaveLength(1);
+    });
+  });
+
   it('closes only exactly matching open items, adds new ones and caps at 8 newest', () => {
     const { db, person } = setup();
     db.prepare('UPDATE memory SET open_items_json = ? WHERE person_id = ?').run(

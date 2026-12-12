@@ -91,6 +91,9 @@ const CLAUSE_BOUNDARY = /[,.;:?!]\s+/g;
 /** Buffered router text is sent at the latest once it reaches this many characters. */
 const MAX_BUFFERED_CHARS = 60;
 
+/** Tools that finish the call; the model must not speak after calling them. */
+const STOP_AFTER_TOOLS = ['transfer_to_human', 'end_call'];
+
 /** State of the reply currently being streamed. */
 interface ActiveReply {
   controller: AbortController;
@@ -326,6 +329,7 @@ export class RelaySession {
       // A copy, so later pushes cannot change what the router received.
       messages: [...this.messages],
       tools: this.opts.tools,
+      stopAfterTools: STOP_AFTER_TOOLS,
       signal,
     });
     const iterator = events[Symbol.asyncIterator]();
@@ -373,7 +377,7 @@ export class RelaySession {
       hedged: metric.hedged,
       fallback: reply.continued,
     });
-    this.applyPendingAction(reply.spoken);
+    this.applyPendingAction(reply);
   }
 
   private onRouterEvent(
@@ -465,11 +469,20 @@ export class RelaySession {
     this.endAfterSpeech(line);
   }
 
-  private applyPendingAction(spoken: string): void {
+  private applyPendingAction(reply: ActiveReply): void {
     const { ctx } = this.opts;
+    let spoken = reply.spoken;
     const action = ctx.pendingAction ?? (isMutualGoodbye(this.lastUserText, spoken) ? GOODBYE : undefined);
     if (action === undefined) return;
     ctx.pendingAction = undefined;
+    if (spoken.trim() === '') {
+      // Generation stops after the tool call, so a silent reply would end the call in silence.
+      const line = action.type === 'handoff' ? CANNED.handoff : CANNED.goodbye;
+      this.speak(line);
+      this.messages.push({ role: 'assistant', content: line });
+      this.emit({ role: 'assistant', text: line, interrupted: false, hedged: false, fallback: false });
+      spoken = line;
+    }
     if (action.type === 'handoff') {
       this.endAfterSpeech(spoken, { reason: action.reason, reasonCode: action.reasonCode, summary: action.summary });
     } else {

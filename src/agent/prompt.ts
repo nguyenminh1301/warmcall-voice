@@ -136,7 +136,7 @@ function memorySection(ctx: CallContext): string {
     return `The caller is ${person.preferredName}${ctx.handoffReason ? `, who asked for: ${ctx.handoffReason}` : ''}. Do not discuss health details.`;
   }
   if (ctx.verifyFailures >= 2) {
-    return `The caller is ${person.preferredName}, but their identity could not be confirmed. Never discuss earlier calls or any health details on this call. Stay polite and friendly, and keep to small talk.`;
+    return `The caller is ${person.preferredName}, but their identity could not be confirmed. Never discuss earlier calls or any health details on this call. Stay polite and friendly, and keep to small talk. Do not transfer the call because of this; a coordinator will see a note. Transfer only if the caller asks for a person or is in danger.`;
   }
   if (!ctx.verified) {
     return `The caller says they are ${person.preferredName}, but their identity is not confirmed yet. Before discussing health, medications or anything from earlier calls, ask for their birth year and call verify_identity with the answer. Small talk and new information are fine before that.`;
