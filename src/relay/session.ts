@@ -7,6 +7,23 @@ import type { RouterEvent, TaskClass } from '../llm/router/types.js';
 export { BRIDGE_LINE } from './bridge-line.js';
 import { parseIncoming, type OutgoingMessage } from './protocol.js';
 
+/** Starts a timer and returns a function that cancels it. */
+export type SetTimer = (run: () => void, ms: number) => () => void;
+
+const defaultSetTimer: SetTimer = (run, ms) => {
+  const handle = setTimeout(run, ms);
+  return () => clearTimeout(handle);
+};
+
+/**
+ * How long a spoken line needs before the call may be ended. The relay does not
+ * document whether `end` waits for queued speech, so the server waits itself:
+ * roughly 65 ms per character plus a short margin, at most 15 seconds.
+ */
+export function speechDelayMs(text: string): number {
+  return Math.min(15000, 600 + 65 * text.length);
+}
+
 export type TurnMetric = {
   promptAt: number;
   firstTokenAt?: number;
@@ -51,6 +68,22 @@ export interface RelaySessionOptions {
   onCrisis?: (kind: CrisisKind, utterance: string) => void;
   /** Called once when the call is closed after two consecutive failed replies. */
   onAgentFailure?: () => void;
+  /** Delay before `end` is sent after the given spoken text; defaults to `speechDelayMs`. */
+  endDelayMs?: (spokenText: string) => number;
+  /** Timer used for the delayed `end`; replaced in tests. */
+  setTimer?: SetTimer;
+}
+
+const FAREWELL = /\b(good-?bye|bye(?:-bye)?|talk (?:to you )?(?:soon|later|tomorrow))\b/i;
+const GOODBYE = { type: 'end', reason: 'mutual goodbye' } as const;
+
+/**
+ * True when the caller said goodbye and the agent's reply said goodbye too. The
+ * model is asked to call `end_call` then, but sometimes only speaks the farewell;
+ * ending here keeps the line from staying open in silence.
+ */
+export function isMutualGoodbye(userText: string, replyText: string): boolean {
+  return FAREWELL.test(userText) && FAREWELL.test(replyText);
 }
 
 /** State of the reply currently being streamed. */
@@ -74,7 +107,9 @@ export class RelaySession {
   private sid: string | undefined;
   private nextIdx = 0;
   private consecutiveFailures = 0;
+  private lastUserText = '';
   private ended = false;
+  private cancelEnd: (() => void) | undefined;
 
   constructor(options: RelaySessionOptions) {
     this.opts = options;
@@ -126,6 +161,23 @@ export class RelaySession {
   /** Aborts any in-flight reply; call when the socket closes. */
   close(): void {
     this.abortActive();
+    this.cancelEnd?.();
+    this.cancelEnd = undefined;
+  }
+
+  /**
+   * Ends the call because the time limit was reached: stops any running reply,
+   * says the closing line and ends once it has been spoken. Does nothing when
+   * the call is already ending.
+   */
+  timeUp(): void {
+    if (this.ended) return;
+    this.abortActive();
+    const line = CANNED.timeUp;
+    this.speak(line);
+    this.messages.push({ role: 'assistant', content: line });
+    this.emit({ role: 'assistant', text: line, interrupted: false, hedged: false, fallback: false });
+    this.endAfterSpeech(line);
   }
 
   private emit(turn: Omit<TurnRecord, 'idx'>): void {
@@ -204,6 +256,7 @@ export class RelaySession {
       this.handleCrisis(kind, userText);
       return;
     }
+    this.lastUserText = userText;
     await this.reply();
   }
 
@@ -213,16 +266,26 @@ export class RelaySession {
     this.messages.push({ role: 'assistant', content: script });
     this.emit({ role: 'assistant', text: script, interrupted: false, hedged: false, fallback: false });
     this.opts.onCrisis?.(kind, utterance);
-    this.end({ reason: `crisis:${kind}`, summary: utterance });
+    this.endAfterSpeech(script, { reason: `crisis:${kind}`, summary: utterance });
   }
 
-  private end(handoff?: { reason: string; summary: string }): void {
+  /** Stops handling the call now and sends `end` once `spokenText` has been spoken. */
+  private endAfterSpeech(spokenText: string, handoff?: { reason: string; summary: string }): void {
     this.ended = true;
-    this.opts.send(
-      handoff === undefined
-        ? { type: 'end' }
-        : { type: 'end', handoffData: JSON.stringify(handoff) },
-    );
+    const send = (): void => {
+      this.cancelEnd = undefined;
+      this.opts.send(
+        handoff === undefined
+          ? { type: 'end' }
+          : { type: 'end', handoffData: JSON.stringify(handoff) },
+      );
+    };
+    const delay = (this.opts.endDelayMs ?? speechDelayMs)(spokenText);
+    if (delay <= 0) {
+      send();
+      return;
+    }
+    this.cancelEnd = (this.opts.setTimer ?? defaultSetTimer)(send, delay);
   }
 
   private async reply(): Promise<void> {
@@ -300,7 +363,7 @@ export class RelaySession {
       hedged: metric.hedged,
       fallback: reply.continued,
     });
-    this.applyPendingAction();
+    this.applyPendingAction(reply.spoken);
   }
 
   private onRouterEvent(
@@ -361,18 +424,18 @@ export class RelaySession {
       failed: true,
     });
     this.opts.onAgentFailure?.();
-    this.end();
+    this.endAfterSpeech(line);
   }
 
-  private applyPendingAction(): void {
+  private applyPendingAction(spoken: string): void {
     const { ctx } = this.opts;
-    const action = ctx.pendingAction;
+    const action = ctx.pendingAction ?? (isMutualGoodbye(this.lastUserText, spoken) ? GOODBYE : undefined);
     if (action === undefined) return;
     ctx.pendingAction = undefined;
     if (action.type === 'handoff') {
-      this.end({ reason: action.reason, summary: action.summary });
+      this.endAfterSpeech(spoken, { reason: action.reason, summary: action.summary });
     } else {
-      this.end();
+      this.endAfterSpeech(spoken);
     }
   }
 }

@@ -1,18 +1,34 @@
 import { createCallContext, type CallContext } from '../agent/call-context.js';
 import { buildSystemPrompt } from '../agent/prompt.js';
 import { buildTools } from '../agent/tools.js';
+import { createGuest, findOrCreateGuestByPhone } from '../db/guests.js';
 import { createCall, endCall, insertAlert, insertTurn } from '../db/calls.js';
 import type { Database } from '../db/database.js';
 import { findPersonByPhone, getPerson } from '../db/people.js';
 import type { ReplyRouter } from '../llm/router/router.js';
 import type { OutgoingMessage } from './protocol.js';
-import { RelaySession, type TurnRecord } from './session.js';
+import { RelaySession, type SetTimer, type TurnRecord } from './session.js';
 
 export interface SetupFrame {
   callSid: string;
   from?: string | undefined;
   customParameters?: Record<string, string> | undefined;
 }
+
+/** Call length limits in seconds; 0 turns a limit off. */
+export interface CallLimits {
+  wrapUpS: number;
+  maxS: number;
+  guestWrapUpS: number;
+  guestMaxS: number;
+}
+
+export const DEFAULT_CALL_LIMITS: CallLimits = {
+  wrapUpS: 300,
+  maxS: 420,
+  guestWrapUpS: 180,
+  guestMaxS: 240,
+};
 
 export interface CallRuntimeDeps {
   db: Database;
@@ -21,6 +37,14 @@ export interface CallRuntimeDeps {
   send: (message: OutgoingMessage) => void;
   log: (event: string, data?: Record<string, unknown>) => void;
   logError: (error: unknown, message: string) => void;
+  /** Wrap-up and hard time limits; defaults to the configuration defaults. */
+  limits?: CallLimits;
+  /** Most guest callbacks per UTC day, across all guests. */
+  guestCallbackDailyCap?: number;
+  /** Delay before `end` after the closing line; defaults to a length-based estimate. */
+  endDelayMs?: (spokenText: string) => number;
+  /** Timer for the delayed `end` and the call limits; replaced in tests. */
+  setTimer?: SetTimer;
 }
 
 /** Everything one call needs, created when its setup frame arrives. */
@@ -34,7 +58,12 @@ export interface CallRuntime {
 }
 
 const DIRECTIONS = ['inbound', 'outbound', 'browser', 'text'] as const;
-const PURPOSES = ['checkin', 'inbound', 'guest'] as const;
+const PURPOSES = ['checkin', 'inbound', 'guest', 'no_one_available'] as const;
+const E164 = /^\+[1-9]\d{7,14}$/;
+const defaultSetTimer: SetTimer = (run, ms) => {
+  const handle = setTimeout(run, ms);
+  return () => clearTimeout(handle);
+};
 
 function pick<T extends string>(allowed: readonly T[], value: string | undefined): T | undefined {
   return allowed.find((item) => item === value);
@@ -49,22 +78,42 @@ export function startCallRuntime(deps: CallRuntimeDeps, setup: SetupFrame): Call
   const params = setup.customParameters ?? {};
   const direction = pick(DIRECTIONS, params.direction) ?? 'inbound';
   const requestedId = /^[1-9]\d*$/.test(params.personId ?? '') ? Number(params.personId) : undefined;
-  const person =
+  const startedAt = clock();
+  let person =
     (requestedId === undefined ? undefined : getPerson(db, requestedId)) ??
     (requestedId === undefined && setup.from !== undefined
       ? findPersonByPhone(db, setup.from)
       : undefined);
+  if (person === undefined && requestedId === undefined && direction !== 'outbound') {
+    // An unknown caller becomes a guest record so the agent can remember them.
+    if (setup.from !== undefined && E164.test(setup.from)) {
+      person = findOrCreateGuestByPhone(db, setup.from, startedAt);
+    } else if (direction === 'browser') {
+      person = createGuest(db, { now: startedAt });
+    }
+  }
+  const requestedPurpose = pick(PURPOSES, params.purpose);
   const purpose =
-    pick(PURPOSES, params.purpose) ??
-    (direction === 'outbound' ? 'checkin' : person ? 'inbound' : 'guest');
+    requestedPurpose === 'no_one_available'
+      ? requestedPurpose
+      : person?.type === 'guest'
+        ? 'guest'
+        : (requestedPurpose ?? (direction === 'outbound' ? 'checkin' : person ? 'inbound' : 'guest'));
+  const scheduledCallId = /^[1-9]\d*$/.test(params.scheduledCallId ?? '')
+    ? Number(params.scheduledCallId)
+    : undefined;
+  const scheduledExists =
+    scheduledCallId !== undefined &&
+    db.prepare('SELECT 1 FROM scheduled_calls WHERE id = ?').get(scheduledCallId) !== undefined;
+  const linkedScheduledId = scheduledExists ? scheduledCallId : undefined;
 
-  const startedAt = clock();
   let callId: number;
   try {
     callId = createCall(db, {
       personId: person?.id,
       direction,
       twilioSid: setup.callSid,
+      scheduledCallId: linkedScheduledId,
       startedAt,
     });
   } catch (error) {
@@ -91,7 +140,18 @@ export function startCallRuntime(deps: CallRuntimeDeps, setup: SetupFrame): Call
     }
   };
 
-  const ctx = createCallContext(db, { callId, personId: person?.id, direction, purpose });
+  const ctx = createCallContext(db, {
+    callId,
+    personId: person?.id,
+    direction,
+    purpose,
+    ...(params.handoffReason === undefined ? {} : { handoffReason: params.handoffReason }),
+  });
+  const setTimer = deps.setTimer ?? defaultSetTimer;
+  const limits = deps.limits ?? DEFAULT_CALL_LIMITS;
+  const isGuest = person?.type === 'guest';
+  const wrapUpS = isGuest ? limits.guestWrapUpS : limits.wrapUpS;
+  const maxS = isGuest ? limits.guestMaxS : limits.maxS;
   const callKey = String(callId);
   const session = new RelaySession({
     send,
@@ -101,7 +161,11 @@ export function startCallRuntime(deps: CallRuntimeDeps, setup: SetupFrame): Call
     taskClass: direction === 'text' || params.channel === 'text' ? 'dev' : 'conversation',
     callKey,
     buildInstructions: () => buildSystemPrompt(ctx, clock()),
-    tools: buildTools(db, ctx, clock),
+    tools: buildTools(db, ctx, clock, {
+      guestCallbackDailyCap: deps.guestCallbackDailyCap ?? 10,
+    }),
+    ...(deps.endDelayMs === undefined ? {} : { endDelayMs: deps.endDelayMs }),
+    setTimer,
     log,
     onTurn: recordTurn,
     onCrisis: (kind, utterance) => {
@@ -130,12 +194,31 @@ export function startCallRuntime(deps: CallRuntimeDeps, setup: SetupFrame): Call
     },
   });
 
+  const cancelTimers: (() => void)[] = [];
+  if (wrapUpS > 0) {
+    cancelTimers.push(
+      setTimer(() => {
+        ctx.wrappingUp = true;
+      }, wrapUpS * 1000),
+    );
+  }
+  if (maxS > 0) {
+    cancelTimers.push(
+      setTimer(() => {
+        log('relay.time_limit', { callSid: setup.callSid });
+        session.timeUp();
+      }, maxS * 1000),
+    );
+  }
+
   return {
     session,
     ctx,
     callKey,
     startedAt,
     finish: () => {
+      for (const cancel of cancelTimers) cancel();
+      cancelTimers.length = 0;
       session.close();
       const endedAt = clock();
       try {

@@ -27,8 +27,10 @@ export const scenarioSchema = z.object({
   description: z.string().optional(),
   /** Preferred name of the seeded person the call is about, for example "Margaret". */
   person: z.string().optional(),
+  /** Caller number in E.164. Guests are created from it, as for a real inbound call. */
+  from: z.string().regex(/^\+[1-9]\d{7,14}$/).optional(),
   direction: z.enum(['outbound', 'inbound', 'browser']),
-  purpose: z.enum(['checkin', 'inbound', 'guest']).optional(),
+  purpose: z.enum(['checkin', 'inbound', 'guest', 'no_one_available']).optional(),
   turns: z.array(z.object({ say: z.string(), expect: expectSchema.optional() })),
 });
 
@@ -174,6 +176,7 @@ export async function runScenario(scenario: Scenario, deps: ScenarioDeps): Promi
   const setup = {
     type: 'setup' as const,
     callSid: `SCENARIO-${scenarioCounter}`,
+    ...(scenario.from === undefined ? {} : { from: scenario.from }),
     customParameters: {
       channel: 'text',
       direction: scenario.direction,
@@ -182,7 +185,17 @@ export async function runScenario(scenario: Scenario, deps: ScenarioDeps): Promi
     },
   };
   const runtime = startCallRuntime(
-    { db, router: deps.router, clock, send, log: noop, logError: noop },
+    {
+      db,
+      router: deps.router,
+      clock,
+      send,
+      log: noop,
+      logError: noop,
+      // Scenarios run in seconds: no call limits and no wait for speech before `end`.
+      limits: { wrapUpS: 0, maxS: 0, guestWrapUpS: 0, guestMaxS: 0 },
+      endDelayMs: () => 0,
+    },
     setup,
   );
   await runtime.session.handle(JSON.stringify(setup));

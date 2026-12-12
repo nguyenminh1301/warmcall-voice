@@ -1,8 +1,10 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { openDatabase } from '../src/db/database.js';
 import { seedIfEmpty } from '../src/db/seed.js';
 import type { ReplyRouter } from '../src/llm/router/router.js';
-import { startCallRuntime } from '../src/relay/call-runtime.js';
+import { CANNED } from '../src/agent/canned.js';
+import type { OutgoingMessage } from '../src/relay/protocol.js';
+import { startCallRuntime, type CallRuntimeDeps } from '../src/relay/call-runtime.js';
 
 describe('startCallRuntime', () => {
   it('creates the call row and finish() ends it and forgets the call', () => {
@@ -40,5 +42,243 @@ describe('startCallRuntime', () => {
       .get(runtime.ctx.callId);
     expect(ended).toEqual({ status: 'completed', duration_s: 42 });
     expect(forgetCall).toHaveBeenCalledWith(runtime.callKey);
+  });
+});
+
+describe('startCallRuntime guests and purposes', () => {
+  const stubRouter = (): ReplyRouter => ({ stream: vi.fn<ReplyRouter['stream']>(), forgetCall: vi.fn() });
+
+  function start(setup: Parameters<typeof startCallRuntime>[1], extra: Partial<CallRuntimeDeps> = {}) {
+    const db = openDatabase(':memory:');
+    seedIfEmpty(db, { now: new Date() });
+    const sent: OutgoingMessage[] = [];
+    const runtime = startCallRuntime(
+      {
+        db,
+        router: stubRouter(),
+        clock: () => new Date('2030-01-01T10:00:00Z'),
+        send: (m) => sent.push(m),
+        log: () => undefined,
+        logError: () => undefined,
+        ...extra,
+      },
+      setup,
+    );
+    return { db, sent, runtime };
+  }
+
+  const people = (db: ReturnType<typeof openDatabase>) =>
+    db.prepare("SELECT id, type, phone_e164 FROM people WHERE type = 'guest'").all();
+
+  it('turns an unknown caller number into one guest record and reuses it', () => {
+    const { db, runtime } = start({
+      callSid: 'CA1',
+      from: '+14155550123',
+      customParameters: { direction: 'inbound' },
+    });
+    expect(runtime.ctx.purpose).toBe('guest');
+    expect(runtime.ctx.verified).toBe(true);
+    expect(people(db)).toHaveLength(1);
+    const first = runtime.ctx.person?.id;
+
+    const again = startCallRuntime(
+      {
+        db,
+        router: stubRouter(),
+        clock: () => new Date('2030-01-01T11:00:00Z'),
+        send: () => undefined,
+        log: () => undefined,
+        logError: () => undefined,
+      },
+      { callSid: 'CA2', from: '+14155550123', customParameters: { direction: 'inbound' } },
+    );
+    expect(again.ctx.person?.id).toBe(first);
+    expect(people(db)).toHaveLength(1);
+  });
+
+  it('recognizes a known guest by first name but never as a resident', () => {
+    const { db, runtime } = start({ callSid: 'CA1', from: '+14155550123', customParameters: {} });
+    db.prepare("UPDATE people SET preferred_name = 'Sam' WHERE id = ?").run(runtime.ctx.person?.id);
+    const again = startCallRuntime(
+      {
+        db,
+        router: stubRouter(),
+        clock: () => new Date('2030-01-01T11:00:00Z'),
+        send: () => undefined,
+        log: () => undefined,
+        logError: () => undefined,
+      },
+      { callSid: 'CA2', from: '+14155550123', customParameters: { purpose: 'inbound' } },
+    );
+    expect(again.ctx.person?.preferredName).toBe('Sam');
+    expect(again.ctx.person?.type).toBe('guest');
+    expect(again.ctx.purpose).toBe('guest');
+  });
+
+  it('creates a guest without a phone for a browser call with no person', () => {
+    const { db, runtime } = start({
+      callSid: 'CA1',
+      from: 'client:guest-abc',
+      customParameters: { direction: 'browser', purpose: 'guest' },
+    });
+    expect(runtime.ctx.person?.type).toBe('guest');
+    expect(runtime.ctx.person?.phoneE164).toBeNull();
+    expect(people(db)).toHaveLength(1);
+  });
+
+  it('creates no guest for a text call without a person', () => {
+    const { db, runtime } = start({ callSid: 'CA1', customParameters: { direction: 'text' } });
+    expect(runtime.ctx.person).toBeUndefined();
+    expect(people(db)).toHaveLength(0);
+  });
+
+  it('keeps a resident as a resident even when the purpose says guest', () => {
+    const { runtime } = start({
+      callSid: 'CA1',
+      customParameters: { direction: 'inbound', personId: '1', purpose: 'inbound' },
+    });
+    expect(runtime.ctx.person?.type).toBe('resident');
+    expect(runtime.ctx.purpose).toBe('inbound');
+  });
+
+  it('forces the guest purpose for a guest person but keeps no_one_available', () => {
+    const { db, runtime } = start({ callSid: 'CA1', from: '+14155550123', customParameters: {} });
+    const id = String(runtime.ctx.person?.id);
+    const next = (purpose: string) =>
+      startCallRuntime(
+        {
+          db,
+          router: stubRouter(),
+          clock: () => new Date(),
+          send: () => undefined,
+          log: () => undefined,
+          logError: () => undefined,
+        },
+        {
+          callSid: `CA-${purpose}`,
+          customParameters: { personId: id, purpose, handoffReason: 'wants a nurse' },
+        },
+      );
+    expect(next('checkin').ctx.purpose).toBe('guest');
+    const closing = next('no_one_available');
+    expect(closing.ctx.purpose).toBe('no_one_available');
+    expect(closing.ctx.handoffReason).toBe('wants a nurse');
+  });
+
+  it('stores a known scheduled call id on the call row and ignores an unknown one', () => {
+    const { db } = start({ callSid: 'CA1', customParameters: { direction: 'outbound', personId: '1' } });
+    const scheduled = Number(
+      db
+        .prepare(
+          "INSERT INTO scheduled_calls (person_id, due_at, reason, source, created_at) VALUES (1, 'x', 'r', 'default', 'x')",
+        )
+        .run().lastInsertRowid,
+    );
+    const known = startCallRuntime(
+      {
+        db,
+        router: stubRouter(),
+        clock: () => new Date(),
+        send: () => undefined,
+        log: () => undefined,
+        logError: () => undefined,
+      },
+      {
+        callSid: 'CA2',
+        customParameters: { direction: 'outbound', personId: '1', scheduledCallId: String(scheduled) },
+      },
+    );
+    const unknown = startCallRuntime(
+      {
+        db,
+        router: stubRouter(),
+        clock: () => new Date(),
+        send: () => undefined,
+        log: () => undefined,
+        logError: () => undefined,
+      },
+      {
+        callSid: 'CA3',
+        customParameters: { direction: 'outbound', personId: '1', scheduledCallId: '9999' },
+      },
+    );
+    const link = (id: number) =>
+      db.prepare('SELECT scheduled_call_id AS s FROM calls WHERE id = ?').get(id);
+    expect(link(known.ctx.callId)).toEqual({ s: scheduled });
+    expect(link(unknown.ctx.callId)).toEqual({ s: null });
+  });
+
+  describe('time limits', () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    const limits = { wrapUpS: 10, maxS: 20, guestWrapUpS: 3, guestMaxS: 6 };
+
+    it('sets the wrap-up flag, then ends a hanging reply with the closing line', async () => {
+      vi.useFakeTimers();
+      const stream = vi.fn<ReplyRouter['stream']>(async function* (req) {
+        yield { type: 'meta', provider: 'p', model: 'm', hedged: false, continued: false };
+        await new Promise<void>((resolve) =>
+          req.signal.addEventListener('abort', () => resolve(), { once: true }),
+        );
+      });
+      const { sent, runtime } = start(
+        { callSid: 'CA1', customParameters: { direction: 'outbound', personId: '1' } },
+        { router: { stream, forgetCall: vi.fn() }, limits, endDelayMs: () => 100 },
+      );
+      void runtime.session.handle(
+        JSON.stringify({ type: 'prompt', voicePrompt: 'hello', last: true }),
+      );
+
+      await vi.advanceTimersByTimeAsync(9_999);
+      expect(runtime.ctx.wrappingUp).toBeUndefined();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(runtime.ctx.wrappingUp).toBe(true);
+
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(sent).toEqual([
+        { type: 'text', token: CANNED.timeUp, last: false },
+        { type: 'text', token: '', last: true },
+      ]);
+      await vi.advanceTimersByTimeAsync(100);
+      expect(sent.at(-1)).toEqual({ type: 'end' });
+    });
+
+    it('uses the shorter guest limits for guests', async () => {
+      vi.useFakeTimers();
+      const { sent, runtime } = start(
+        { callSid: 'CA1', from: '+14155550123', customParameters: {} },
+        { limits, endDelayMs: () => 0 },
+      );
+      await vi.advanceTimersByTimeAsync(3_000);
+      expect(runtime.ctx.wrappingUp).toBe(true);
+      expect(sent).toHaveLength(0);
+      await vi.advanceTimersByTimeAsync(3_000);
+      expect(sent.at(-1)).toEqual({ type: 'end' });
+    });
+
+    it('clears the timers when the call finishes', async () => {
+      vi.useFakeTimers();
+      const { sent, runtime } = start(
+        { callSid: 'CA1', customParameters: { direction: 'outbound', personId: '1' } },
+        { limits, endDelayMs: () => 0 },
+      );
+      expect(vi.getTimerCount()).toBe(2);
+      runtime.finish();
+      expect(vi.getTimerCount()).toBe(0);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(sent).toHaveLength(0);
+      expect(runtime.ctx.wrappingUp).toBeUndefined();
+    });
+
+    it('turns a limit off with 0', () => {
+      vi.useFakeTimers();
+      start(
+        { callSid: 'CA1', customParameters: { direction: 'outbound', personId: '1' } },
+        { limits: { wrapUpS: 0, maxS: 0, guestWrapUpS: 0, guestMaxS: 0 } },
+      );
+      expect(vi.getTimerCount()).toBe(0);
+    });
   });
 });

@@ -1,3 +1,4 @@
+import { isCallbackNumber } from '../calls/guest-policy.js';
 import type { CallContext } from './call-context.js';
 
 const DEFAULT_TIMEZONE = 'America/New_York';
@@ -31,22 +32,69 @@ const PERSONA = [
 const SAFETY =
   'Never give medical advice, diagnose, or suggest medication changes. Suggest they contact their clinician, or offer to connect a person from the team with the transfer_to_human tool.';
 
-const TOOL_RULES = [
+const COMMON_TOOL_RULES = [
   'Tool rules:',
   'Before using a tool, say a short filler such as "Let me note that down."',
-  'Before calling schedule_call, read back the exact day and time to the caller, and pass the time in the caller\'s local time as YYYY-MM-DDTHH:mm.',
   'After you say goodbye, call end_call.',
+  'Never say you are connecting the caller with someone unless you call transfer_to_human in the same reply; otherwise offer it and wait for their answer.',
   "When the caller says something worrying, call flag_concern with their own words as the quote.",
-].join(' ');
+];
+
+function toolRules(ctx: CallContext): string {
+  if (ctx.person?.type === 'guest') {
+    return [
+      ...COMMON_TOOL_RULES,
+      'Call save_guest_details as soon as you learn their first name, and again when they tell you something to remember.',
+      'Call schedule_guest_callback only after the caller agreed to a callback. If it returns ok false, say its spoken text and do not promise a call.',
+    ].join(' ');
+  }
+  return [
+    ...COMMON_TOOL_RULES,
+    'Before calling schedule_call, read back the exact day and time to the caller, and pass the time in the caller\'s local time as YYYY-MM-DDTHH:mm.',
+  ].join(' ');
+}
+
+const WRAP_UP =
+  'Time is nearly up: start wrapping up warmly now, then say goodbye and call end_call.';
+
+function guestSection(ctx: CallContext): string {
+  const phone = ctx.direction === 'browser' ? 'browser' : 'phone';
+  if (ctx.direction === 'outbound') {
+    return [
+      'Purpose: you are calling a guest back, as you promised on an earlier call. Greet them, follow up on what they told you (see your notes), and keep it short and friendly.',
+      'WarmCall is a demo that uses fictional data.',
+    ].join(' ');
+  }
+  const callerPhone = ctx.person?.phoneE164 ?? undefined;
+  // Known up front from caller ID, so the agent never promises a callback it cannot make.
+  const callback =
+    phone === 'browser'
+      ? 'ask for a US or Canada phone number and call schedule_guest_callback with it'
+      : callerPhone !== undefined && !isCallbackNumber(callerPhone)
+        ? 'explain that callbacks only work for US and Canadian numbers and that the number they are calling from is not one, so they can ask for a callback on the Try-it page with a US or Canadian number instead; do not promise a call'
+        : 'call schedule_guest_callback right away without a phone number, because you will call the number they are calling from';
+  return [
+    'Purpose: the caller is a guest trying WarmCall, a check-in caller for care organizations. Say this is a demo that uses fictional data.',
+    'Ask for their first name, then ask how their day is going and for something you should remember for next time.',
+    `Then offer a first check-in callback in about two minutes: if they agree, ${callback}, with minutesFromNow 2.`,
+  ].join(' ');
+}
 
 function purposeSection(ctx: CallContext): string {
+  if (ctx.purpose === 'no_one_available') {
+    return 'Purpose: you tried to connect the caller with the team, but nobody could pick up. Apologize briefly, take a message with add_note, promise that someone will call them back soon, then close warmly and call end_call.';
+  }
+  if (ctx.person?.type === 'guest') {
+    return guestSection(ctx);
+  }
+
   switch (ctx.purpose) {
     case 'checkin':
       return 'Purpose: this is a scheduled check-in call that you placed. Cover any open items first, then ask about mood, sleep, meals, medication, and finish with something personal.';
     case 'inbound':
       return 'Purpose: the caller phoned you. Ask how you can help, then do a gentle check-in.';
     case 'guest':
-      return 'Purpose: the caller is a guest trying WarmCall. Introduce WarmCall as a demo that uses fictional data, ask for their first name, and ask for something you should remember for next time.';
+      return guestSection(ctx);
   }
 }
 
@@ -55,6 +103,22 @@ function memorySection(ctx: CallContext): string {
   const memory = ctx.memory;
   if (!person) {
     return '';
+  }
+  if (person.type === 'guest') {
+    const named = person.preferredName !== 'Guest';
+    const lines = [
+      named
+        ? `You are talking with a guest named ${person.preferredName}.`
+        : 'You are talking with a guest whose first name you do not know yet.',
+    ];
+    const notes = ctx.guestNotes ?? [];
+    if (notes.length > 0) {
+      lines.push(`Notes from earlier calls with this guest: ${notes.join('; ')}.`);
+    }
+    return lines.join(' ');
+  }
+  if (ctx.purpose === 'no_one_available') {
+    return `The caller is ${person.preferredName}${ctx.handoffReason ? `, who asked for: ${ctx.handoffReason}` : ''}. Do not discuss health details.`;
   }
   if (ctx.verifyFailures >= 2) {
     return `The caller is ${person.preferredName}, but their identity could not be confirmed. Never discuss earlier calls or any health details on this call. Stay polite and friendly, and keep to small talk.`;
@@ -99,8 +163,9 @@ export function buildSystemPrompt(ctx: CallContext, now: Date): string {
     SAFETY,
     `The current local date and time is ${formatLocalDateTime(now, timezone)}.`,
     purposeSection(ctx),
-    TOOL_RULES,
+    toolRules(ctx),
     memorySection(ctx),
+    ctx.wrappingUp === true ? WRAP_UP : '',
   ]
     .filter((section) => section.length > 0)
     .join('\n\n');

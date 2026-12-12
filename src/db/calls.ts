@@ -8,19 +8,22 @@ export function createCall(
     personId?: number | null;
     direction: CallDirection;
     twilioSid?: string | null;
+    /** The scheduled call this outbound call fulfils, when there is one. */
+    scheduledCallId?: number | null;
     startedAt: Date;
   },
 ): number {
   const result = db
     .prepare(
-      `INSERT INTO calls (twilio_sid, person_id, direction, status, started_at)
-       VALUES (?, ?, ?, 'in_progress', ?)`,
+      `INSERT INTO calls (twilio_sid, person_id, direction, status, started_at, scheduled_call_id)
+       VALUES (?, ?, ?, 'in_progress', ?, ?)`,
     )
     .run(
       input.twilioSid ?? null,
       input.personId ?? null,
       input.direction,
       input.startedAt.toISOString(),
+      input.scheduledCallId ?? null,
     );
   return Number(result.lastInsertRowid);
 }
