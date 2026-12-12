@@ -78,4 +78,24 @@ describe('loadConfig', () => {
   it('rejects an unknown RELAY_TTS_PROVIDER and names the variable', () => {
     expect(() => loadConfig({ RELAY_TTS_PROVIDER: 'Nope' })).toThrow(/RELAY_TTS_PROVIDER/);
   });
+
+  it('applies LLM router defaults', () => {
+    const config = loadConfig({});
+
+    expect(config.LLM_HEDGE_MS).toBe(700);
+    expect(config.LLM_COOLDOWN_DEFAULT_S).toBe(30);
+    expect(config.LLM_TTFT_WINDOW).toBe(20);
+    expect(config.GEMINI_RPM).toBe(15);
+    expect(config.GEMINI_RPD).toBe(500);
+    expect(config.GEMINI_DAILY_RESERVE).toBe(0.15);
+    expect(config.OPENROUTER_RPD).toBe(50);
+    expect(config.DEEPSEEK_PRICE_INPUT_PER_M_USD).toBe(0.28);
+    expect(config.DEEPSEEK_PRICE_OUTPUT_PER_M_USD).toBe(0.42);
+    expect(config.DEEPSEEK_DAILY_SPEND_CAP_USD).toBe(0.5);
+  });
+
+  it('reads router overrides and rejects a reserve above 1', () => {
+    expect(loadConfig({ LLM_HEDGE_MS: '250' }).LLM_HEDGE_MS).toBe(250);
+    expect(() => loadConfig({ GEMINI_DAILY_RESERVE: '2' })).toThrow(/GEMINI_DAILY_RESERVE/);
+  });
 });

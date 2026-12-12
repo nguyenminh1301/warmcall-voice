@@ -17,6 +17,7 @@ All notable changes to this project are documented here.
 - `npm run fake-relay`: a text client that stands in for ConversationRelay, for testing conversations without phone calls.
 - `npm run ttft-probe`: measures time to first token, total time and tool-call behavior of LLM candidates on fixed check-in scenarios; paid providers run only with `--include-paid`.
 - Browser call page at `/call` for voice listening tests: an admin-token-protected `POST /api/voice-token` issues short-lived Twilio Voice tokens, and the caller can pick a text-to-speech voice from a fixed allowlist.
+- LLM provider registry and health tracking for the router: per-minute and per-day request counters with a reserve of the Gemini daily quota kept for real calls, cooldowns that honor `Retry-After` and double on repeated failures with a single probe request afterwards, a rolling median time to first token, and a daily spend cap that also keeps the paid provider out of developer tests.
 
 ### Changed
 
