@@ -11,6 +11,8 @@ export interface ProviderEntry {
   priority: number;
   /** Overrides `priority` for specific task classes. */
   classPriority?: Partial<Record<TaskClass, number>>;
+  /** False for a last-resort provider that should not be tried just because it is unmeasured. */
+  explore?: boolean;
   rpm?: number;
   rpd?: number;
   paid: boolean;
