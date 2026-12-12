@@ -11,6 +11,11 @@ export const MAX_ATTEMPTS = 4;
 export const BACKOFF_MINUTES = [1, 5, 15] as const;
 export const STALE_RUNNING_MS = 10 * 60 * 1000;
 const MINUTE_MS = 60 * 1000;
+/**
+ * How long after a call ends its post-call job waits. A call that reconnects within this
+ * time (for example back to the agent after an unanswered handoff) is processed once, as a whole.
+ */
+export const POSTCALL_DELAY_MS = 90 * 1000;
 
 export interface JobDeps {
   db: Database;
@@ -22,10 +27,17 @@ export interface JobDeps {
 }
 
 /**
- * Queues the post-call job for a call. Does nothing when the caller never
- * spoke (the call rang out or ended at the greeting) or the job already exists.
+ * Queues the post-call job for a call, due `delayMs` (default `POSTCALL_DELAY_MS`) after `now`. Does nothing when
+ * the caller never spoke (the call rang out or ended at the greeting). When the job is still
+ * waiting (the call ended before and came back) it is pushed back to the new due time instead.
+ * Returns true only when a job was created.
  */
-export function enqueuePostCall(db: Database, callId: number, now: Date): boolean {
+export function enqueuePostCall(
+  db: Database,
+  callId: number,
+  now: Date,
+  delayMs: number = POSTCALL_DELAY_MS,
+): boolean {
   const spoke = db
     .prepare<[number], { n: number }>(
       "SELECT COUNT(*) AS n FROM turns WHERE call_id = ? AND role = 'user'",
@@ -33,13 +45,27 @@ export function enqueuePostCall(db: Database, callId: number, now: Date): boolea
     .get(callId);
   if (!spoke || spoke.n === 0) return false;
   const stamp = now.toISOString();
+  const dueAt = new Date(now.getTime() + delayMs).toISOString();
   const result = db
     .prepare(
       `INSERT OR IGNORE INTO jobs (type, call_id, status, attempts, run_after, created_at, updated_at)
        VALUES ('postcall', ?, 'pending', 0, ?, ?, ?)`,
     )
-    .run(callId, stamp, stamp, stamp);
+    .run(callId, dueAt, stamp, stamp);
+  if (result.changes === 0) rearmPostCall(db, callId, now, delayMs);
   return result.changes > 0;
+}
+
+/** Pushes a waiting post-call job back by the delay; a job that already started is left alone. */
+export function rearmPostCall(
+  db: Database,
+  callId: number,
+  now: Date,
+  delayMs: number = POSTCALL_DELAY_MS,
+): void {
+  db.prepare(
+    "UPDATE jobs SET run_after = ?, updated_at = ? WHERE call_id = ? AND type = 'postcall' AND status = 'pending' AND attempts = 0",
+  ).run(new Date(now.getTime() + delayMs).toISOString(), now.toISOString(), callId);
 }
 
 /** Puts jobs that were left `running` by a crashed process back in the queue. */

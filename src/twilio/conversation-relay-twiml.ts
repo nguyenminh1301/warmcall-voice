@@ -74,13 +74,37 @@ export function sayAndHangupTwiml(text: string): string {
 
 export const HANGUP_TWIML = '<?xml version="1.0" encoding="UTF-8"?><Response><Hangup/></Response>';
 
-/** Renders a `<Dial>` that rings the coordinator softphone, then reports back to `actionUrl`. */
-export function dialCoordinatorTwiml(timeoutS: number, actionUrl: string): string {
+/**
+ * Renders a `<Dial>` that rings the coordinator softphone, then reports back to `actionUrl`.
+ * The caller hears a ring tone while waiting. When `whisperUrl` is given, Twilio requests it
+ * once the coordinator accepts and plays its TwiML to the coordinator alone before bridging.
+ */
+export function dialCoordinatorTwiml(timeoutS: number, actionUrl: string, whisperUrl?: string): string {
+  const client = whisperUrl
+    ? `<Client url="${escapeXml(whisperUrl)}">coordinator</Client>`
+    : '<Client>coordinator</Client>';
   return (
     '<?xml version="1.0" encoding="UTF-8"?>' +
-    `<Response><Dial timeout="${String(timeoutS)}" action="${escapeXml(actionUrl)}">` +
-    '<Client>coordinator</Client></Dial></Response>'
+    `<Response><Dial timeout="${String(timeoutS)}" ringTone="us" action="${escapeXml(actionUrl)}">` +
+    `${client}</Dial></Response>`
   );
+}
+
+/**
+ * The `<Say>` voice that matches the agent's text-to-speech voice, or undefined when
+ * `<Say>` has no equivalent (Twilio then uses its default voice).
+ */
+export function sayVoiceFor(provider: string, voice: string | undefined): string | undefined {
+  if (!voice) return undefined;
+  if (provider === 'Google') return `Google.${voice}`;
+  if (provider === 'Amazon') return `Polly.${voice}`;
+  return undefined;
+}
+
+/** Renders the whisper heard by the coordinator only; the call bridges when it finishes. */
+export function whisperTwiml(text: string, sayVoice?: string): string {
+  const voice = sayVoice ? ` voice="${escapeXml(sayVoice)}"` : '';
+  return `<?xml version="1.0" encoding="UTF-8"?><Response><Say${voice}>${escapeXml(text)}</Say></Response>`;
 }
 
 /**

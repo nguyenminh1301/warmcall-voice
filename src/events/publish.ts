@@ -1,10 +1,13 @@
 import { callAudience, getAlertItem, getCallSummary, toToolItem } from '../api/queries.js';
 import type { Database } from '../db/database.js';
-import type { EventName, EventPayloads, TurnItem } from '../shared/api-types.js';
+import type { EventName, EventPayloads, HandoffReasonCode, TurnItem } from '../shared/api-types.js';
 import { attachBus, busOf, type EventBus } from './bus.js';
 
 /** Publishes a call event; guest calls are redacted for subscribers without access. */
-export function publishCallEvent<K extends Exclude<EventName, 'alert.created' | 'handoff.ringing'>>(
+export function publishCallEvent<K extends Exclude<
+  EventName,
+  'alert.created' | 'handoff.ringing' | 'handoff.connected' | 'handoff.unanswered'
+>>(
   db: Database,
   event: K,
   callId: number,
@@ -35,21 +38,39 @@ export function publishTurn(db: Database, callId: number, turn: TurnItem): void 
   }
 }
 
-/** Handoff alerts for the coordinator softphone: admin only. */
+/** Handoff events are for the coordinators: admin only. */
+function publishHandoffEvent<K extends 'handoff.ringing' | 'handoff.connected' | 'handoff.unanswered'>(
+  db: Database,
+  event: K,
+  callId: number,
+  full: EventPayloads[K],
+): void {
+  busOf(db)?.publish({ event, callId, guest: true, viewKey: null, full, redacted: null });
+}
+
+/** The softphone is ringing: carries what the coordinator needs to see before answering. */
 export function publishHandoffRinging(
   db: Database,
   callId: number,
   reason: string,
   summary: string,
+  reasonCode: HandoffReasonCode | null = null,
 ): void {
-  busOf(db)?.publish({
-    event: 'handoff.ringing',
-    callId,
-    guest: true,
-    viewKey: null,
-    full: { callId, reason, summary },
-    redacted: null,
-  });
+  publishHandoffEvent(db, 'handoff.ringing', callId, { callId, reason, reasonCode, summary });
+}
+
+/** A coordinator picked up and the caller is being bridged. */
+export function publishHandoffConnected(
+  db: Database,
+  callId: number,
+  secondsToPerson: number | null = null,
+): void {
+  publishHandoffEvent(db, 'handoff.connected', callId, { callId, secondsToPerson });
+}
+
+/** Nobody answered within the ring window. */
+export function publishHandoffUnanswered(db: Database, callId: number, reason: string): void {
+  publishHandoffEvent(db, 'handoff.unanswered', callId, { callId, reason });
 }
 
 /** Connects a bus to a database: alert and tool-event inserts publish themselves. */

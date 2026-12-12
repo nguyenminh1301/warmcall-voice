@@ -2,13 +2,20 @@ import { createCallContext, type CallContext } from '../agent/call-context.js';
 import { buildSystemPrompt } from '../agent/prompt.js';
 import { buildTools } from '../agent/tools.js';
 import { createGuest, findOrCreateGuestByPhone } from '../db/guests.js';
-import { createCall, endCall, insertAlert, insertTurn } from '../db/calls.js';
+import {
+  createCall,
+  endCall,
+  findCallByTwilioSid,
+  insertAlert,
+  insertTurn,
+  isCallVerified,
+} from '../db/calls.js';
 import type { Database } from '../db/database.js';
 import { findPersonByPhone, getPerson } from '../db/people.js';
 import type { ReplyRouter } from '../llm/router/router.js';
 import type { TurnItem } from '../shared/api-types.js';
 import { publishCallEnded, publishCallStarted, publishTurn } from '../events/publish.js';
-import { enqueuePostCall } from '../postcall/jobs.js';
+import { enqueuePostCall, POSTCALL_DELAY_MS, rearmPostCall } from '../postcall/jobs.js';
 import type { OutgoingMessage } from './protocol.js';
 import { RelaySession, type SetTimer, type TurnRecord } from './session.js';
 
@@ -98,8 +105,16 @@ export function startCallRuntime(deps: CallRuntimeDeps, setup: SetupFrame): Call
   const { db, router, clock, send, log, logError } = deps;
   const params = setup.customParameters ?? {};
   const direction = pick(DIRECTIONS, params.direction) ?? 'inbound';
-  const requestedId = /^[1-9]\d*$/.test(params.personId ?? '') ? Number(params.personId) : undefined;
-  const startedAt = clock();
+  let requestedId: number | undefined = /^[1-9]\d*$/.test(params.personId ?? '')
+    ? Number(params.personId)
+    : undefined;
+  // One Twilio call is one row: a reconnect (for example back to the agent after an
+  // unanswered handoff) continues the row that call already has.
+  const existing = findCallByTwilioSid(db, setup.callSid);
+  const startedAt = existing ? new Date(existing.startedAt) : clock();
+  if (existing?.personId != null && requestedId === undefined) {
+    requestedId = existing.personId;
+  }
   let person =
     (requestedId === undefined ? undefined : getPerson(db, requestedId)) ??
     (requestedId === undefined && setup.from !== undefined
@@ -119,7 +134,8 @@ export function startCallRuntime(deps: CallRuntimeDeps, setup: SetupFrame): Call
       ? requestedPurpose
       : person?.type === 'guest'
         ? 'guest'
-        : (requestedPurpose ?? (direction === 'outbound' ? 'checkin' : person ? 'inbound' : 'guest'));
+        : (requestedPurpose ??
+          (direction === 'outbound' ? 'checkin' : person ? 'inbound' : 'guest'));
   const scheduledCallId = /^[1-9]\d*$/.test(params.scheduledCallId ?? '')
     ? Number(params.scheduledCallId)
     : undefined;
@@ -132,29 +148,62 @@ export function startCallRuntime(deps: CallRuntimeDeps, setup: SetupFrame): Call
   const viewKey = VIEW_KEY.test(params.viewKey ?? '') ? (params.viewKey as string) : null;
   const channel = direction === 'text' || params.channel === 'text' ? 'text' : 'voice';
   let callId: number;
-  try {
-    callId = createCall(db, {
-      personId: person?.id,
-      direction,
-      twilioSid: setup.callSid,
-      scheduledCallId: linkedScheduledId,
-      channel,
-      viewKey,
-      startedAt,
-    });
-  } catch (error) {
-    // A reconnect or a repeated setup can reuse a call SID; keep the call without it.
-    log('relay.duplicate_sid', { message: error instanceof Error ? error.message : String(error) });
+  let turnOffset = 0;
+  if (existing) {
+    callId = existing.id;
+    const last = db
+      .prepare<[number], { next: number | null }>(
+        'SELECT MAX(idx) + 1 AS next FROM turns WHERE call_id = ?',
+      )
+      .get(callId);
+    turnOffset = last?.next ?? 0;
+    db.prepare(
+      "UPDATE calls SET status = 'in_progress', ended_at = NULL, duration_s = NULL WHERE id = ?",
+    ).run(callId);
+    rearmPostCall(db, callId, clock(), channel === 'text' ? 0 : POSTCALL_DELAY_MS);
+  } else {
     try {
-      callId = createCall(db, { personId: person?.id, direction, twilioSid: null, channel, viewKey, startedAt });
-    } catch {
-      // The view key is unique; a repeated setup frame keeps its call without it.
-      callId = createCall(db, { personId: person?.id, direction, twilioSid: null, channel, startedAt });
+      callId = createCall(db, {
+        personId: person?.id,
+        direction,
+        twilioSid: setup.callSid,
+        scheduledCallId: linkedScheduledId,
+        channel,
+        viewKey,
+        startedAt,
+      });
+    } catch (error) {
+      // A reconnect or a repeated setup can reuse a call SID; keep the call without it.
+      log('relay.duplicate_sid', {
+        message: error instanceof Error ? error.message : String(error),
+      });
+      try {
+        callId = createCall(db, {
+          personId: person?.id,
+          direction,
+          twilioSid: null,
+          channel,
+          viewKey,
+          startedAt,
+        });
+      } catch {
+        // The view key is unique; a repeated setup frame keeps its call without it.
+        callId = createCall(db, {
+          personId: person?.id,
+          direction,
+          twilioSid: null,
+          channel,
+          startedAt,
+        });
+      }
     }
   }
 
-  const recordTurn = (turn: TurnRecord): void => {
+  const recordTurn = (original: TurnRecord): void => {
+    let turn = original;
     const at = clock();
+    // A reconnected call continues the numbering of the turns it already has.
+    turn = { ...turn, idx: turn.idx + turnOffset };
     try {
       insertTurn(db, { callId, ...turn, createdAt: at });
     } catch (error) {
@@ -184,12 +233,18 @@ export function startCallRuntime(deps: CallRuntimeDeps, setup: SetupFrame): Call
   if (params.demo === '1' && direction === 'browser' && person?.type === 'resident') {
     ctx.verified = true;
   }
+  if (existing && isCallVerified(db, callId)) {
+    // The caller passed the identity check earlier in this same call.
+    ctx.verified = true;
+  }
   publishCallStarted(db, callId);
   const setTimer = deps.setTimer ?? defaultSetTimer;
   const limits = deps.limits ?? DEFAULT_CALL_LIMITS;
   const isGuest = person?.type === 'guest';
   const wrapUpS = isGuest ? limits.guestWrapUpS : limits.wrapUpS;
   const maxS = isGuest ? limits.guestMaxS : limits.maxS;
+  // Text sessions never reconnect, so their post-call job runs at once.
+  const postCallDelayMs = channel === 'text' ? 0 : POSTCALL_DELAY_MS;
   const callKey = String(callId);
   const session = new RelaySession({
     send,
@@ -270,7 +325,7 @@ export function startCallRuntime(deps: CallRuntimeDeps, setup: SetupFrame): Call
       }
       publishCallEnded(db, callId, 'completed');
       try {
-        enqueuePostCall(db, callId, endedAt);
+        enqueuePostCall(db, callId, endedAt, postCallDelayMs);
       } catch (error) {
         logError(error, 'failed to queue post-call job');
       }

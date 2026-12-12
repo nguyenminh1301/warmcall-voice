@@ -126,6 +126,7 @@ export function insertNote(
 }
 
 export type AlertLevel = 'attention' | 'urgent';
+export type AlertKind = 'concern' | 'callback';
 
 export interface Alert {
   id: number;
@@ -135,6 +136,7 @@ export interface Alert {
   reason: string;
   quote: string;
   status: 'open' | 'resolved';
+  kind: AlertKind;
   createdAt: string;
 }
 
@@ -146,12 +148,14 @@ export function insertAlert(
     level: AlertLevel;
     reason: string;
     quote: string;
+    /** Defaults to `concern`; a `callback` is a promise to call someone back. */
+    kind?: AlertKind;
     createdAt?: Date;
   },
 ): number {
   const result = db
     .prepare(
-      'INSERT INTO alerts (person_id, call_id, level, reason, quote, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+      'INSERT INTO alerts (person_id, call_id, level, reason, quote, kind, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
     )
     .run(
       alert.personId,
@@ -159,6 +163,7 @@ export function insertAlert(
       alert.level,
       alert.reason,
       alert.quote,
+      alert.kind ?? 'concern',
       iso(alert.createdAt),
     );
   const id = Number(result.lastInsertRowid);
@@ -235,6 +240,7 @@ interface AlertRow {
   reason: string;
   quote: string;
   status: 'open' | 'resolved';
+  kind: AlertKind;
   created_at: string;
 }
 
@@ -260,6 +266,109 @@ export function listOpenAlerts(db: Database, personId?: number): Alert[] {
     reason: row.reason,
     quote: row.quote,
     status: row.status,
+    kind: row.kind,
     createdAt: row.created_at,
   }));
+}
+
+export type HandoffStatus = 'requested' | 'ringing' | 'connected' | 'unanswered';
+
+export const HANDOFF_REASON_CODES = [
+  'explicit_request',
+  'safety',
+  'medical_question',
+  'out_of_scope',
+  'repeated_misunderstanding',
+] as const;
+export type HandoffReasonCode = (typeof HANDOFF_REASON_CODES)[number];
+
+/** Returns the code when it is one Wren may send, otherwise null. */
+export function parseReasonCode(value: unknown): HandoffReasonCode | null {
+  return HANDOFF_REASON_CODES.find((code) => code === value) ?? null;
+}
+
+/** Records that a transfer was asked for; `reason`, `reasonCode` and `summary` are read to the coordinator. */
+export function setHandoffRequest(
+  db: Database,
+  callId: number,
+  input: { status: HandoffStatus; reason: string; reasonCode: HandoffReasonCode | null; summary: string },
+): void {
+  db.prepare(
+    `UPDATE calls SET handoff_status = ?, handoff_reason = ?, handoff_reason_code = ?, handoff_summary = ?
+     WHERE id = ?`,
+  ).run(input.status, input.reason, input.reasonCode, input.summary, callId);
+}
+
+export function setHandoffStatus(db: Database, callId: number, status: HandoffStatus): void {
+  db.prepare('UPDATE calls SET handoff_status = ? WHERE id = ?').run(status, callId);
+}
+
+export interface HandoffCall {
+  id: number;
+  personId: number | null;
+  direction: string;
+  twilioSid: string | null;
+  handoffStatus: HandoffStatus | null;
+  reason: string | null;
+  reasonCode: HandoffReasonCode | null;
+  summary: string | null;
+  startedAt: string;
+}
+
+/** The call behind a Twilio call SID, with its handoff fields. */
+export function findCallByTwilioSid(db: Database, sid: string): HandoffCall | undefined {
+  if (sid === '') return undefined;
+  const row = db
+    .prepare<
+      [string],
+      {
+        id: number;
+        person_id: number | null;
+        direction: string;
+        twilio_sid: string | null;
+        handoff_status: HandoffStatus | null;
+        handoff_reason: string | null;
+        handoff_reason_code: HandoffReasonCode | null;
+        handoff_summary: string | null;
+        started_at: string;
+      }
+    >(
+      `SELECT id, person_id, direction, twilio_sid, handoff_status, handoff_reason,
+              handoff_reason_code, handoff_summary, started_at
+       FROM calls WHERE twilio_sid = ?`,
+    )
+    .get(sid);
+  return row
+    ? {
+        id: row.id,
+        personId: row.person_id,
+        direction: row.direction,
+        twilioSid: row.twilio_sid,
+        handoffStatus: row.handoff_status,
+        reason: row.handoff_reason,
+        reasonCode: row.handoff_reason_code,
+        summary: row.handoff_summary,
+        startedAt: row.started_at,
+      }
+    : undefined;
+}
+
+/** Whether the caller proved who they are: a trusted outbound call, or a passed identity check. */
+export function isCallVerified(db: Database, callId: number): boolean {
+  const call = db
+    .prepare<[number], { direction: string }>('SELECT direction FROM calls WHERE id = ?')
+    .get(callId);
+  if (call?.direction === 'outbound') return true;
+  const events = db
+    .prepare<[number], { output_json: string }>(
+      "SELECT output_json FROM tool_events WHERE call_id = ? AND name = 'verify_identity'",
+    )
+    .all(callId);
+  return events.some((event) => {
+    try {
+      return (JSON.parse(event.output_json) as { verified?: unknown }).verified === true;
+    } catch {
+      return false;
+    }
+  });
 }

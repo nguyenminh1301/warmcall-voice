@@ -9,6 +9,17 @@ export type CallChannel = 'phone' | 'browser';
 export type WellbeingStatus = 'ok' | 'concern' | 'urgent' | 'unknown';
 export type AlertLevel = 'info' | 'warning' | 'urgent';
 export type AlertStatus = 'open' | 'resolved';
+/** A concern Wren noticed, or a promise to call someone back. */
+export type AlertKind = 'concern' | 'callback';
+/** Where a transfer to a coordinator stands. */
+export type HandoffStatus = 'requested' | 'ringing' | 'connected' | 'unanswered';
+/** Why Wren asked for a person; `safety` is the urgent one. */
+export type HandoffReasonCode =
+  | 'explicit_request'
+  | 'safety'
+  | 'medical_question'
+  | 'out_of_scope'
+  | 'repeated_misunderstanding';
 
 export interface PublicConfig {
   phoneNumber: string | null;
@@ -34,6 +45,9 @@ export interface CallSummary {
   summary: string | null;
   turns: number;
   live: boolean;
+  /** Set once the call has been transferred, or a transfer was tried. */
+  handoffStatus?: HandoffStatus | null;
+  handoffReasonCode?: HandoffReasonCode | null;
 }
 
 export type LiveCallSummary = CallSummary;
@@ -48,6 +62,8 @@ export interface AlertItem {
   person: { id: number; preferredName: string; type: PersonType };
   callId: number | null;
   owner: string | null;
+  /** Absent means `concern`. */
+  kind?: AlertKind;
 }
 
 export interface ScheduleItem {
@@ -295,7 +311,9 @@ export type EventName =
   | 'call.interrupt'
   | 'call.ended'
   | 'alert.created'
-  | 'handoff.ringing';
+  | 'handoff.ringing'
+  | 'handoff.connected'
+  | 'handoff.unanswered';
 
 /** Server-sent events on GET /api/events. Guest call events carry metadata only for public subscribers. */
 export interface CallEventBase {
@@ -328,7 +346,17 @@ export interface AlertCreatedEvent extends CallEventBase {
 
 export interface HandoffRingingEvent extends CallEventBase {
   reason: string;
+  reasonCode?: HandoffReasonCode | null;
   summary: string;
+}
+
+export interface HandoffConnectedEvent extends CallEventBase {
+  /** Seconds from the transfer request to the coordinator answering, when known. */
+  secondsToPerson?: number | null;
+}
+
+export interface HandoffUnansweredEvent extends CallEventBase {
+  reason: string;
 }
 
 export interface EventPayloads {
@@ -339,6 +367,8 @@ export interface EventPayloads {
   'call.ended': CallEndedEvent;
   'alert.created': AlertCreatedEvent;
   'handoff.ringing': HandoffRingingEvent;
+  'handoff.connected': HandoffConnectedEvent;
+  'handoff.unanswered': HandoffUnansweredEvent;
 }
 
 export type ServerEvent = {

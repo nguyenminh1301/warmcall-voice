@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { callbackMessage, normalizeNanpPhone } from '../web/src/pages/live/callback.js';
 import { applyCallEvent, buildTimeline, formatClock, markInterrupted, splitHeard, upsertTurn } from '../web/src/pages/live/format.js';
+import { handoffChipInfo, isCallerVerified, lastCallerQuote, reasonCodeInfo, wrenActions } from '../web/src/pages/live/handoff.js';
 import { describeCallError } from '../web/src/pages/live/messages.js';
 import type { CallDetailResponse, TurnItem } from '../src/shared/api-types.js';
 
@@ -82,5 +83,49 @@ describe('call error messages', () => {
     expect(describeCallError({ name: 'NotAllowedError' })).toMatch(/microphone is blocked/);
     expect(describeCallError({ status: 429, body: { error: 'daily_cap' } })).toMatch(/limit/);
     expect(describeCallError(new Error('boom'))).toMatch(/could not start/);
+  });
+});
+
+describe('handoff helpers', () => {
+  it('labels reason codes and treats safety as urgent', () => {
+    expect(reasonCodeInfo('safety')).toEqual({ label: 'Safety', urgent: true });
+    expect(reasonCodeInfo('explicit_request')?.urgent).toBe(false);
+    expect(reasonCodeInfo('nonsense')).toBeNull();
+    expect(reasonCodeInfo(null)).toBeNull();
+  });
+
+  it('maps each handoff state to a chip, and none to nothing', () => {
+    expect(handoffChipInfo('ringing')?.label).toBe('Ringing a coordinator');
+    expect(handoffChipInfo('connected')?.tone).toBe('success');
+    expect(handoffChipInfo('unanswered')?.tone).toBe('danger');
+    expect(handoffChipInfo(null)).toBeNull();
+  });
+
+  it('reads verification from the identity tool result', () => {
+    const base = detail();
+    expect(isCallerVerified(base)).toBe(false);
+    const verified = { ...base, tools: [{ name: 'verify_identity', input: {}, output: { verified: true }, at: 'x' }] };
+    expect(isCallerVerified(verified)).toBe(true);
+    expect(isCallerVerified({ ...base, call: { ...base.call, personType: 'guest' }, tools: verified.tools })).toBe(false);
+  });
+
+  it('finds the last caller quote and lists what Wren did', () => {
+    const turns = [turn(0, 'caller', 'a'), turn(1, 'agent', 'b'), turn(2, 'caller', 'c', { text: 'My chest hurts' }), turn(3, 'agent', 'd')];
+    expect(lastCallerQuote(turns)).toBe('My chest hurts');
+    expect(lastCallerQuote([turn(0, 'agent', 'a')])).toBeNull();
+    expect(
+      wrenActions([
+        { name: 'verify_identity', input: {}, output: { verified: false }, at: 'x' },
+        { name: 'add_note', input: {}, output: {}, at: 'y' },
+      ]),
+    ).toEqual(['Checked identity: not confirmed', 'Added a note']);
+  });
+
+  it('applies handoff events to the loaded call', () => {
+    const ringing = applyCallEvent(detail(), { event: 'handoff.ringing', data: { callId: 7, reason: 'x', reasonCode: 'safety', summary: '' } });
+    expect(ringing.call).toMatchObject({ handoffStatus: 'ringing', handoffReasonCode: 'safety' });
+    const unanswered = applyCallEvent(ringing, { event: 'handoff.unanswered', data: { callId: 7, reason: 'x' } });
+    expect(unanswered.call.handoffStatus).toBe('unanswered');
+    expect(applyCallEvent(ringing, { event: 'handoff.connected', data: { callId: 8 } })).toBe(ringing);
   });
 });

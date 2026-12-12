@@ -306,6 +306,7 @@ describe('handoff.ringing', () => {
     expect(ringing?.full).toEqual({
       callId: runtime.ctx.callId,
       reason: 'caller asked',
+      reasonCode: null,
       summary: 'Margaret wants a person',
     });
     expect(payloadFor(ringing as BusMessage, { admin: false, viewKey: null })).toBeNull();

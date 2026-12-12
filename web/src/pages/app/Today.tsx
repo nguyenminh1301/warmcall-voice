@@ -44,6 +44,26 @@ function AlertRow({ alert }: { alert: AlertItem }) {
   );
 }
 
+/** A promise to call someone back, from a transfer nobody answered. */
+function CallbackRow({ alert }: { alert: AlertItem }) {
+  return (
+    <Link to="/app/alerts" className="wc-list-row ap-row-link" style={{ alignItems: 'flex-start' }}>
+      <span style={{ flex: 1, minWidth: 0 }}>
+        <span style={{ display: 'flex', gap: 8 }}>
+          <span style={{ fontSize: 14 }}>{alert.reason}</span>
+          <span style={{ marginLeft: 'auto', fontSize: 12, color: 'var(--ink-faint)', whiteSpace: 'nowrap' }}>{formatTime(alert.createdAt)}</span>
+        </span>
+        <span style={{ display: 'inline-flex', marginTop: 6, gap: 6 }}>
+          <StatusPill tone={alert.level === 'urgent' ? 'danger' : 'warning'}>{alert.level === 'urgent' ? 'Urgent' : 'Promised'}</StatusPill>
+          <StatusPill tone={alert.owner === null ? 'warning' : 'neutral'} dot={false}>
+            {alert.owner === null ? 'Unassigned' : alert.owner}
+          </StatusPill>
+        </span>
+      </span>
+    </Link>
+  );
+}
+
 function NowPanel({ call }: { call: CallSummary | undefined }) {
   return (
     <Panel title="Now" padded className="ap-col-3" action={call === undefined ? undefined : <LiveIndicator label={`Live · ${formatDuration(call.durationS)}`} />}>
@@ -76,6 +96,8 @@ function Overview({ data, admin, reload }: { data: OverviewResponse; admin: bool
   const live = data.liveCalls[0];
   const calls = data.recentCalls.filter((call) => filter === 'all' || needsAPerson(call.wellbeingStatus));
   const { stats, spend } = data;
+  const callbacks = data.alerts.filter((alert) => alert.kind === 'callback');
+  const concerns = data.alerts.filter((alert) => alert.kind !== 'callback');
 
   const columns: TableColumn<CallSummary>[] = [
     { key: 'time', header: 'Time', render: (call) => formatTime(call.startedAt) },
@@ -135,6 +157,14 @@ function Overview({ data, admin, reload }: { data: OverviewResponse; admin: bool
         />
       </section>
 
+      {callbacks.length > 0 && (
+        <Panel title="Callbacks to make" count={callbacks.length} action={<Link to="/app/alerts" className="ap-link">All alerts</Link>}>
+          {callbacks.map((alert) => (
+            <CallbackRow key={alert.id} alert={alert} />
+          ))}
+        </Panel>
+      )}
+
       <div className="ap-flex">
         <NowPanel call={live} />
         <Panel title="Up next" padded action={next === undefined ? undefined : formatTime(next.dueAt)} className="ap-col-2">
@@ -156,13 +186,13 @@ function Overview({ data, admin, reload }: { data: OverviewResponse; admin: bool
               </>
             )}
         </Panel>
-        <Panel title="Needs a person" count={data.alerts.length} action={<Link to="/app/alerts" className="ap-link">All alerts</Link>} className="ap-col-2">
-          {data.alerts.length === 0 ? (
+        <Panel title="Needs a person" count={concerns.length} action={<Link to="/app/alerts" className="ap-link">All alerts</Link>} className="ap-col-2">
+          {concerns.length === 0 ? (
             <div style={{ padding: '0 16px 16px' }}>
               <EmptyState title="No open alerts">Everything Wren heard today is within the usual range.</EmptyState>
             </div>
           ) : (
-            data.alerts.map((alert) => <AlertRow key={alert.id} alert={alert} />)
+            concerns.map((alert) => <AlertRow key={alert.id} alert={alert} />)
           )}
         </Panel>
       </div>

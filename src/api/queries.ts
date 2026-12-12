@@ -1,12 +1,15 @@
 import type { Database } from '../db/database.js';
 import type {
   AlertItem,
+  AlertKind,
   AlertStatus,
   CallChannel,
   CallDetailResponse,
   CallDirection,
   CallLlmUsage,
   CallSummary,
+  HandoffReasonCode,
+  HandoffStatus,
   HourlyTtft,
   PersonType,
   RecentLlmRequest,
@@ -61,6 +64,8 @@ interface CallRow {
   wellbeing_status: string | null;
   view_key: string | null;
   checkin_json: string | null;
+  handoff_status: HandoffStatus | null;
+  handoff_reason_code: HandoffReasonCode | null;
   person_type: PersonType | null;
   preferred_name: string | null;
   phone_e164: string | null;
@@ -69,7 +74,7 @@ interface CallRow {
 
 const CALL_SELECT = `
   SELECT c.id, c.person_id, c.direction, c.status, c.started_at, c.ended_at, c.duration_s,
-         c.summary, c.wellbeing_status, c.view_key, c.checkin_json,
+         c.summary, c.wellbeing_status, c.view_key, c.checkin_json, c.handoff_status, c.handoff_reason_code,
          p.type AS person_type, p.preferred_name, p.phone_e164,
          (SELECT COUNT(*) FROM turns t WHERE t.call_id = c.id) AS turn_count
   FROM calls c LEFT JOIN people p ON p.id = c.person_id`;
@@ -105,6 +110,8 @@ function toCallSummary(row: CallRow, viewer: Viewer): CallSummary {
     summary: guest && !canReadGuestCall(row, viewer) ? null : row.summary,
     turns: row.turn_count,
     live: row.status === 'in_progress' && row.ended_at === null,
+    handoffStatus: row.handoff_status,
+    handoffReasonCode: row.handoff_reason_code,
   };
 }
 
@@ -286,13 +293,14 @@ interface AlertRow {
   created_at: string;
   call_id: number | null;
   owner: string | null;
+  kind: AlertKind;
   person_id: number;
   preferred_name: string;
   person_type: PersonType;
 }
 
 const ALERT_SELECT = `
-  SELECT a.id, a.level, a.reason, a.quote, a.status, a.created_at, a.call_id, a.owner,
+  SELECT a.id, a.level, a.reason, a.quote, a.status, a.created_at, a.call_id, a.owner, a.kind,
          p.id AS person_id, p.preferred_name, p.type AS person_type
   FROM alerts a JOIN people p ON p.id = a.person_id`;
 
@@ -307,6 +315,7 @@ function toAlertItem(row: AlertRow): AlertItem {
     person: { id: row.person_id, preferredName: row.preferred_name, type: row.person_type },
     callId: row.call_id,
     owner: row.owner,
+    kind: row.kind,
   };
 }
 

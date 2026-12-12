@@ -60,6 +60,13 @@ export function markInterrupted(turns: TurnItem[], idx: number | undefined): Tur
 
 /** Applies one server event to a loaded call. Events for other calls and events without text are ignored. */
 export function applyCallEvent(detail: CallDetailResponse, event: ServerEvent): CallDetailResponse {
+  if (event.event === 'handoff.ringing' || event.event === 'handoff.connected' || event.event === 'handoff.unanswered') {
+    if (event.data.callId !== detail.call.id) return detail;
+    if (event.event === 'handoff.ringing') {
+      return { ...detail, call: { ...detail.call, handoffStatus: 'ringing', handoffReasonCode: event.data.reasonCode ?? null } };
+    }
+    return { ...detail, call: { ...detail.call, handoffStatus: event.event === 'handoff.connected' ? 'connected' : 'unanswered' } };
+  }
   if (event.event === 'call.turn' || event.event === 'call.tool' || event.event === 'call.interrupt' || event.event === 'call.ended') {
     if (event.data.callId !== detail.call.id) return detail;
   } else {
