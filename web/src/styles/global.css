@@ -1,4 +1,24 @@
-@import url('https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600&display=swap');
+@import '@fontsource-variable/dm-sans/wght.css';
+@import 'tailwindcss/theme.css' layer(theme);
+@import 'tailwindcss/utilities.css' layer(utilities);
+
+/* Brand tokens for Tailwind utilities (bg-ink, text-ember, rounded-panel ...). Values match docs/WEB_REDESIGN.md. */
+@theme {
+  --font-sans: 'DM Sans Variable', system-ui, sans-serif;
+  --color-ink: #2b2420;
+  --color-ember: #e06a1f;
+  --color-ember-deep: #b4501a;
+  --color-ember-soft: #fdeee3;
+  --color-cream: #fbf5ec;
+  --color-sand: #f4f1ed;
+  --color-line: #ece7e1;
+  --color-hairline: #efebe6;
+  --color-muted: #6f6760;
+  --color-faint: #a39a91;
+  --radius-panel: 32px;
+  --radius-card: 16px;
+  --ease-sheet: cubic-bezier(0.22, 1, 0.36, 1);
+}
 
 *,
 *::before,
