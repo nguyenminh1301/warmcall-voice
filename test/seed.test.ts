@@ -55,7 +55,7 @@ describe('seedIfEmpty', () => {
     expect(JSON.stringify(getPerson(db, id))).not.toContain('verification');
   });
 
-  it('gives every resident memory, dated past calls and check-in data', () => {
+  it('gives every resident memory, a week of dated past calls and structured check-ins', () => {
     db = openDatabase(':memory:');
     seedIfEmpty(db, { demoResidentPhone: DEMO_PHONE, now: NOW });
 
@@ -67,22 +67,75 @@ describe('seedIfEmpty', () => {
       expect(memory?.profile.medications.length).toBeGreaterThan(0);
 
       const calls = db
-        .prepare<[number], { started_at: string; summary: string; checkin_json: string; status: string }>(
-          'SELECT started_at, summary, checkin_json, status FROM calls WHERE person_id = ?',
-        )
+        .prepare<
+          [number],
+          {
+            started_at: string;
+            summary: string | null;
+            checkin_json: string | null;
+            status: string;
+            wellbeing_status: string | null;
+          }
+        >('SELECT started_at, summary, checkin_json, status, wellbeing_status FROM calls WHERE person_id = ?')
         .all(id);
-      expect(calls.length).toBeGreaterThanOrEqual(2);
-      expect(calls.length).toBeLessThanOrEqual(3);
+      const completed = calls.filter((call) => call.status === 'completed');
+      expect(completed.length).toBeGreaterThanOrEqual(4);
+      expect(completed.length).toBeLessThanOrEqual(6);
       for (const call of calls) {
         const ageDays = (NOW.getTime() - new Date(call.started_at).getTime()) / 86_400_000;
         expect(ageDays).toBeGreaterThanOrEqual(1);
         expect(ageDays).toBeLessThanOrEqual(6);
-        expect(call.status).toBe('completed');
-        const checkin = JSON.parse(call.checkin_json) as { mood: number };
+      }
+      for (const call of completed) {
+        expect(call.summary).toBeTruthy();
+        expect(['ok', 'attention', 'urgent']).toContain(call.wellbeing_status);
+        const checkin = JSON.parse(call.checkin_json as string) as {
+          mood: number;
+          pain: { location: string; severity: number | null } | null;
+          medicationTaken: string;
+          loneliness: string;
+        };
         expect(checkin.mood).toBeGreaterThanOrEqual(1);
         expect(checkin.mood).toBeLessThanOrEqual(5);
+        expect(['yes', 'no', 'unknown']).toContain(checkin.medicationTaken);
+        expect(['low', 'medium', 'high', 'unknown']).toContain(checkin.loneliness);
+        if (checkin.pain !== null) {
+          expect(checkin.pain.location.length).toBeGreaterThan(0);
+        }
       }
     }
+  });
+
+  it('seeds a missed call without a summary for at least one resident', () => {
+    db = openDatabase(':memory:');
+    seedIfEmpty(db, { now: NOW });
+    const missed = db
+      .prepare<[], { summary: string | null; checkin_json: string | null; wellbeing_status: string | null }>(
+        "SELECT summary, checkin_json, wellbeing_status FROM calls WHERE status = 'no-answer'",
+      )
+      .all();
+    expect(missed.length).toBeGreaterThanOrEqual(1);
+    for (const call of missed) {
+      expect(call).toEqual({ summary: null, checkin_json: null, wellbeing_status: null });
+    }
+  });
+
+  it('keeps the seeded week consistent with the rolling summaries', () => {
+    db = openDatabase(':memory:');
+    seedIfEmpty(db, { now: NOW });
+    const callsOf = (name: string) =>
+      db
+        .prepare<[string], { checkin_json: string }>(
+          `SELECT c.checkin_json FROM calls c JOIN people p ON p.id = c.person_id
+           WHERE p.full_name = ? AND c.status = 'completed' ORDER BY c.started_at DESC`,
+        )
+        .all(name)
+        .map((row) => JSON.parse(row.checkin_json) as { mood: number; medicationTaken: string; pain: { location: string } | null });
+
+    const walter = callsOf('Walter Kim');
+    expect(walter[0]?.mood).toBeLessThan(walter[walter.length - 1]?.mood as number);
+    expect(callsOf('Denise Park').some((call) => call.medicationTaken === 'no')).toBe(true);
+    expect(callsOf('Margaret Ellis')[0]?.pain?.location).toBe('Right knee');
   });
 
   it('seeds a note and an open attention alert with a quote for Walter', () => {

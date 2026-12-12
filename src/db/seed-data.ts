@@ -4,19 +4,23 @@ import type { Profile } from './people.js';
 // them has a phone number (the demo resident's number comes from configuration).
 
 export interface CheckIn {
-  mood: number; // 1 (low) to 5 (great)
+  mood: number | null; // 1 (low) to 5 (great)
   sleep: string;
   meals: string;
-  pain: string;
+  pain: { location: string; severity: number | null } | null;
   medicationTaken: 'yes' | 'no' | 'unknown';
   socialContact: string;
+  loneliness: 'low' | 'medium' | 'high' | 'unknown';
 }
 
+/** A completed call has a summary and check-in; a missed call has neither. */
 export interface SeedCall {
   daysAgo: number;
   durationS: number;
-  summary: string;
-  checkin: CheckIn;
+  status: 'completed' | 'no-answer';
+  wellbeingStatus?: 'ok' | 'attention' | 'urgent';
+  summary?: string;
+  checkin?: CheckIn;
 }
 
 export interface SeedNote {
@@ -78,43 +82,86 @@ export const SEED_RESIDENTS: SeedResident[] = [
       {
         daysAgo: 1,
         durationS: 412,
+        status: 'completed',
+        wellbeingStatus: 'ok',
         summary:
           'Margaret said her knee still aches when she climbs the stairs, about a 4 out of 10. She took acetaminophen last night. She spent the morning repotting tomato seedlings and was in good spirits.',
         checkin: {
           mood: 4,
           sleep: 'Slept about 6 hours, woke once because of the knee',
           meals: 'Oatmeal and tea for breakfast, soup for lunch',
-          pain: 'Right knee 4/10, worse on stairs',
+          pain: { location: 'Right knee', severity: 4 },
           medicationTaken: 'yes',
           socialContact: 'Chatted with neighbour Carol over the fence',
+          loneliness: 'low',
+        },
+      },
+      {
+        daysAgo: 2,
+        durationS: 330,
+        status: 'completed',
+        wellbeingStatus: 'ok',
+        summary:
+          'Margaret skipped her walk to the mailbox because of her sore knee and asked Carol to bring the mail in. She is resting with a cushion and looking forward to her daughter visiting on Saturday.',
+        checkin: {
+          mood: 4,
+          sleep: 'About 6 hours',
+          meals: 'Toast, a salad, leftover stir-fry',
+          pain: { location: 'Right knee', severity: 4 },
+          medicationTaken: 'yes',
+          socialContact: 'Carol brought the mail in',
+          loneliness: 'low',
         },
       },
       {
         daysAgo: 3,
         durationS: 355,
+        status: 'completed',
+        wellbeingStatus: 'ok',
         summary:
           'Margaret mentioned her knee started hurting after kneeling in the garden bed. She is resting it and using a cushion. Looking forward to her daughter visiting on Saturday.',
         checkin: {
           mood: 4,
           sleep: 'Slept well, about 7 hours',
           meals: 'Ate three meals, made a vegetable stir-fry',
-          pain: 'Right knee 3/10 after gardening',
+          pain: { location: 'Right knee', severity: 3 },
           medicationTaken: 'yes',
           socialContact: 'Phone call with her daughter Susan on Sunday',
+          loneliness: 'low',
+        },
+      },
+      {
+        daysAgo: 4,
+        durationS: 310,
+        status: 'completed',
+        wellbeingStatus: 'ok',
+        summary:
+          'Margaret spent the afternoon in the garden planting out dahlia tubers and felt pleased with how it looked. No aches or pains to report.',
+        checkin: {
+          mood: 5,
+          sleep: 'About 7 hours',
+          meals: 'Regular meals',
+          pain: null,
+          medicationTaken: 'yes',
+          socialContact: 'Waved to neighbours while gardening',
+          loneliness: 'low',
         },
       },
       {
         daysAgo: 6,
         durationS: 298,
+        status: 'completed',
+        wellbeingStatus: 'ok',
         summary:
           'A relaxed check-in. Margaret has started dahlia seeds on the sunroom windowsill and finished a hard crossword. She went to choir practice on Wednesday.',
         checkin: {
           mood: 5,
           sleep: 'About 7 hours',
           meals: 'Regular meals, enjoyed a pot roast',
-          pain: 'None reported',
+          pain: null,
           medicationTaken: 'yes',
           socialContact: 'Church choir practice',
+          loneliness: 'low',
         },
       },
     ],
@@ -154,31 +201,88 @@ export const SEED_RESIDENTS: SeedResident[] = [
     ],
     calls: [
       {
+        daysAgo: 1,
+        durationS: 300,
+        status: 'completed',
+        wellbeingStatus: 'ok',
+        summary:
+          'Harold did his hip exercises twice and felt a little stronger. He is looking forward to physical therapy on Thursday. Joan reminded him about his evening pills.',
+        checkin: {
+          mood: 4,
+          sleep: 'About 6 hours',
+          meals: 'Cereal, sandwich, dinner with Joan',
+          pain: { location: 'Left hip', severity: 3 },
+          medicationTaken: 'yes',
+          socialContact: 'Joan and a neighbour stopped by',
+          loneliness: 'low',
+        },
+      },
+      {
         daysAgo: 2,
         durationS: 330,
+        status: 'completed',
+        wellbeingStatus: 'ok',
         summary:
           'Harold finished his morning exercises and walked to the end of the hallway twice with the walker. He is annoyed at needing help with his socks but joked about it. Pain is manageable.',
         checkin: {
           mood: 4,
           sleep: 'Slept on his back as instructed, about 6 hours',
           meals: 'Eggs and toast, sandwich, a good dinner Joan cooked',
-          pain: 'Left hip 3/10, stiff in the morning',
+          pain: { location: 'Left hip', severity: 3 },
           medicationTaken: 'yes',
           socialContact: 'Son Tom visited and they watched the game',
+          loneliness: 'low',
         },
       },
       {
         daysAgo: 4,
         durationS: 281,
+        status: 'completed',
+        wellbeingStatus: 'ok',
         summary:
           'Harold was a little down about not being able to get into his workshop. He agreed to look through woodworking plans while he recovers. Joan was at his side helping with the pill organizer.',
         checkin: {
           mood: 3,
           sleep: 'Restless, about 5 hours',
           meals: 'Ate lightly, small appetite',
-          pain: 'Left hip 4/10',
+          pain: { location: 'Left hip', severity: 4 },
           medicationTaken: 'yes',
           socialContact: 'Only Joan, a neighbour dropped off a casserole',
+          loneliness: 'medium',
+        },
+      },
+      {
+        daysAgo: 5,
+        durationS: 265,
+        status: 'completed',
+        wellbeingStatus: 'ok',
+        summary:
+          'Harold said progress feels slow but he walked a little farther than the day before. He is sticking to his exercises and eating well.',
+        checkin: {
+          mood: 4,
+          sleep: 'About 7 hours',
+          meals: 'Three regular meals',
+          pain: { location: 'Left hip', severity: 3 },
+          medicationTaken: 'yes',
+          socialContact: 'His grandson called to talk about fishing',
+          loneliness: 'low',
+        },
+      },
+      {
+        daysAgo: 6,
+        durationS: 290,
+        status: 'completed',
+        wellbeingStatus: 'ok',
+        summary:
+          'Harold was in good humour after a short walk outside with Tom. He and Joan watched the Cubs together in the evening.',
+        checkin: {
+          mood: 4,
+          sleep: 'About 7 hours',
+          meals: 'Ate well',
+          pain: { location: 'Left hip', severity: 3 },
+          medicationTaken: 'yes',
+          socialContact: 'Son Tom took him for a short walk',
+          loneliness: 'low',
         },
       },
     ],
@@ -213,43 +317,87 @@ export const SEED_RESIDENTS: SeedResident[] = [
       {
         daysAgo: 1,
         durationS: 390,
+        status: 'completed',
+        wellbeingStatus: 'ok',
         summary:
           'Ruth was in good form and described a visit from a former student, Daniel, who is now a teacher himself. She was unsure whether she had taken her morning pill, so we talked through her pill box together; it was empty for today.',
         checkin: {
           mood: 4,
           sleep: 'About 8 hours',
           meals: 'Toast at 9, unsure about lunch',
-          pain: 'None reported',
+          pain: null,
           medicationTaken: 'yes',
           socialContact: 'Visit from former student Daniel, evening call with her sister',
+          loneliness: 'low',
         },
       },
+      { daysAgo: 2, durationS: 0, status: 'no-answer' },
       {
         daysAgo: 3,
         durationS: 260,
+        status: 'completed',
+        wellbeingStatus: 'ok',
         summary:
           'Ruth repeated a story from the day before but was warm and engaged. She baked banana bread for Mr. Patel upstairs. She asked me to remind her about her appointment next week.',
         checkin: {
           mood: 4,
           sleep: 'Slept well',
           meals: 'Cereal, leftovers, banana bread',
-          pain: 'None reported',
+          pain: null,
           medicationTaken: 'unknown',
           socialContact: 'Shared banana bread with the upstairs neighbour',
+          loneliness: 'low',
+        },
+      },
+      {
+        daysAgo: 4,
+        durationS: 250,
+        status: 'completed',
+        wellbeingStatus: 'ok',
+        summary:
+          'Ruth talked about the mystery novel she is reading and asked what day her appointment was. She read the date off her wall calendar and wrote it on a sticky note.',
+        checkin: {
+          mood: 4,
+          sleep: 'About 7 hours',
+          meals: 'Breakfast and a sandwich',
+          pain: null,
+          medicationTaken: 'yes',
+          socialContact: 'Sister phoned in the evening',
+          loneliness: 'low',
         },
       },
       {
         daysAgo: 5,
         durationS: 244,
+        status: 'completed',
+        wellbeingStatus: 'ok',
         summary:
           'Ruth was confused about the day of the week for a moment but corrected herself using her wall calendar. She is reading a new mystery and wanted to guess the culprit with me.',
         checkin: {
           mood: 4,
           sleep: 'About 7 hours',
           meals: 'Ate lunch and dinner',
-          pain: 'None reported',
+          pain: null,
           medicationTaken: 'yes',
           socialContact: 'Sister phoned in the evening',
+          loneliness: 'low',
+        },
+      },
+      {
+        daysAgo: 6,
+        durationS: 230,
+        status: 'completed',
+        wellbeingStatus: 'ok',
+        summary:
+          'Ruth tutored a neighbour child in maths and was pleased with how it went. She could not remember what she had for lunch but was not worried.',
+        checkin: {
+          mood: 5,
+          sleep: 'Slept well',
+          meals: 'Not sure about lunch, ate dinner',
+          pain: null,
+          medicationTaken: 'unknown',
+          socialContact: 'Tutoring session with a neighbour child',
+          loneliness: 'low',
         },
       },
     ],
@@ -292,29 +440,103 @@ export const SEED_RESIDENTS: SeedResident[] = [
       {
         daysAgo: 1,
         durationS: 318,
+        status: 'completed',
+        wellbeingStatus: 'ok',
         summary:
           'Luis reported his cough is much looser and he slept through the night. He walked around the block with his grandson. He asked when he can start cooking again and was reminded to check with Dr. Haddad.',
         checkin: {
           mood: 4,
           sleep: 'Slept through, about 8 hours',
           meals: 'Good appetite, ate chicken soup Elena made',
-          pain: 'Slight chest tightness when coughing, 2/10',
+          pain: { location: 'Chest', severity: 2 },
           medicationTaken: 'yes',
           socialContact: 'Grandchildren home from school, guitar lesson',
+          loneliness: 'low',
+        },
+      },
+      {
+        daysAgo: 2,
+        durationS: 290,
+        status: 'completed',
+        wellbeingStatus: 'ok',
+        summary:
+          'Luis said the cough is easing and he sat in the kitchen while Elena cooked. He is taking his antibiotics with meals.',
+        checkin: {
+          mood: 4,
+          sleep: 'About 7 hours',
+          meals: 'Soup and rice, a small dinner',
+          pain: { location: 'Chest', severity: 2 },
+          medicationTaken: 'yes',
+          socialContact: 'Elena and the grandchildren at home',
+          loneliness: 'low',
+        },
+      },
+      {
+        daysAgo: 3,
+        durationS: 270,
+        status: 'completed',
+        wellbeingStatus: 'ok',
+        summary:
+          'Luis walked to the mailbox without getting short of breath. He used his inhaler once in the morning.',
+        checkin: {
+          mood: 3,
+          sleep: 'Woke once coughing, about 7 hours',
+          meals: 'Ate three small meals',
+          pain: { location: 'Chest', severity: 3 },
+          medicationTaken: 'yes',
+          socialContact: 'Family at home',
+          loneliness: 'low',
         },
       },
       {
         daysAgo: 4,
         durationS: 275,
+        status: 'completed',
+        wellbeingStatus: 'ok',
         summary:
           'Luis was tired and a bit short of breath after climbing the stairs but said he was improving. He is taking his antibiotics with meals. Elena has been bringing him tea.',
         checkin: {
           mood: 3,
           sleep: 'Woke twice coughing, about 6 hours',
           meals: 'Ate half portions',
-          pain: 'Chest tightness 3/10',
+          pain: { location: 'Chest', severity: 3 },
           medicationTaken: 'yes',
           socialContact: 'Family at home',
+          loneliness: 'low',
+        },
+      },
+      {
+        daysAgo: 5,
+        durationS: 260,
+        status: 'completed',
+        wellbeingStatus: 'attention',
+        summary:
+          'Luis said he still coughs at night and felt weak. He spent most of the day resting on the sofa.',
+        checkin: {
+          mood: 3,
+          sleep: 'Woke three times coughing, about 5 hours',
+          meals: 'Small appetite, broth and toast',
+          pain: { location: 'Chest', severity: 4 },
+          medicationTaken: 'yes',
+          socialContact: 'Family at home',
+          loneliness: 'low',
+        },
+      },
+      {
+        daysAgo: 6,
+        durationS: 285,
+        status: 'completed',
+        wellbeingStatus: 'attention',
+        summary:
+          'Luis was tired with a heavy cough and little appetite but agreed to keep drinking fluids. Elena is keeping an eye on him and the antibiotics.',
+        checkin: {
+          mood: 2,
+          sleep: 'Woke often coughing, about 5 hours',
+          meals: 'Small appetite, mostly soup',
+          pain: { location: 'Chest', severity: 4 },
+          medicationTaken: 'yes',
+          socialContact: 'Family at home',
+          loneliness: 'low',
         },
       },
     ],
@@ -349,43 +571,103 @@ export const SEED_RESIDENTS: SeedResident[] = [
       {
         daysAgo: 1,
         durationS: 190,
+        status: 'completed',
+        wellbeingStatus: 'attention',
         summary:
           'Walter gave short answers and sounded tired. He said there is no point in going out when nobody is waiting at home. He brightened briefly when asked about a Coltrane record. Flagged for the coordinator.',
         checkin: {
           mood: 2,
           sleep: 'Up at 3 am and could not get back to sleep',
           meals: 'Skipped breakfast, a sandwich for dinner',
-          pain: 'None reported',
+          pain: null,
           medicationTaken: 'unknown',
           socialContact: 'No visitors or calls since the weekend',
+          loneliness: 'high',
+        },
+      },
+      {
+        daysAgo: 2,
+        durationS: 200,
+        status: 'completed',
+        wellbeingStatus: 'attention',
+        summary:
+          'Walter sounded flat and answered most questions with a few words. He listened to jazz records all afternoon and did not go out.',
+        checkin: {
+          mood: 3,
+          sleep: 'About 5 hours',
+          meals: 'A bowl of cereal, noodles for dinner',
+          pain: null,
+          medicationTaken: 'yes',
+          socialContact: 'No calls today',
+          loneliness: 'high',
         },
       },
       {
         daysAgo: 3,
         durationS: 215,
+        status: 'completed',
+        wellbeingStatus: 'attention',
         summary:
           'Walter said he has not felt like going to chess club. He stayed home and listened to records. He changed the subject when asked about his sister.',
         checkin: {
           mood: 3,
           sleep: 'About 5 hours',
           meals: 'Toast and coffee, a bowl of noodles',
-          pain: 'None reported',
+          pain: null,
           medicationTaken: 'yes',
           socialContact: 'Brief chat with the mail carrier',
+          loneliness: 'medium',
+        },
+      },
+      {
+        daysAgo: 4,
+        durationS: 260,
+        status: 'completed',
+        wellbeingStatus: 'ok',
+        summary:
+          'Walter was quieter than usual but still talked about a jazz record he found. He walked to the corner shop instead of the harbour.',
+        checkin: {
+          mood: 3,
+          sleep: 'About 6 hours',
+          meals: 'Skipped lunch, ate dinner',
+          pain: null,
+          medicationTaken: 'yes',
+          socialContact: 'Short chat at the corner shop',
+          loneliness: 'medium',
+        },
+      },
+      {
+        daysAgo: 5,
+        durationS: 285,
+        status: 'completed',
+        wellbeingStatus: 'ok',
+        summary:
+          'Walter was in decent spirits and described a new record he is listening to. He said the evenings are long.',
+        checkin: {
+          mood: 4,
+          sleep: 'About 7 hours',
+          meals: 'Regular meals',
+          pain: null,
+          medicationTaken: 'yes',
+          socialContact: 'Phone call with his sister Grace',
+          loneliness: 'medium',
         },
       },
       {
         daysAgo: 6,
         durationS: 310,
+        status: 'completed',
+        wellbeingStatus: 'ok',
         summary:
           'Walter talked about walking by the harbour and a game of chess he won. He was warm and chatty. He mentioned that the house is quiet in the evenings.',
         checkin: {
           mood: 4,
           sleep: 'About 7 hours',
           meals: 'Regular meals',
-          pain: 'None reported',
+          pain: null,
           medicationTaken: 'yes',
           socialContact: 'Chess club on Thursday',
+          loneliness: 'low',
         },
       },
     ],
@@ -436,43 +718,103 @@ export const SEED_RESIDENTS: SeedResident[] = [
       {
         daysAgo: 1,
         durationS: 340,
+        status: 'completed',
+        wellbeingStatus: 'attention',
         summary:
           'Denise said she was not sure she took her evening pills and could not remember if she had her warfarin. She was watching a game show and lost track of time. No swelling and no breathlessness. She was reminded to ask her clinician what to do about a missed dose.',
         checkin: {
           mood: 4,
           sleep: 'About 7 hours',
           meals: 'Tea and toast, a TV dinner',
-          pain: 'Stiff hands, 3/10',
+          pain: { location: 'Hands', severity: 3 },
           medicationTaken: 'no',
           socialContact: 'Chatted with Mr. Alvarez in the lobby',
+          loneliness: 'low',
+        },
+      },
+      {
+        daysAgo: 2,
+        durationS: 300,
+        status: 'completed',
+        wellbeingStatus: 'ok',
+        summary:
+          'Denise was cheerful and talked about the game shows she watched. She took her morning pills with her tea and had no swelling or breathlessness.',
+        checkin: {
+          mood: 4,
+          sleep: 'About 7 hours',
+          meals: 'Porridge, soup, a small dinner',
+          pain: { location: 'Hands', severity: 3 },
+          medicationTaken: 'yes',
+          socialContact: 'Friend from church phoned',
+          loneliness: 'low',
         },
       },
       {
         daysAgo: 3,
         durationS: 295,
+        status: 'completed',
+        wellbeingStatus: 'attention',
         summary:
           'Denise finished a knitted blanket for the hospital and was proud. She admitted she missed her evening pills the night before because she dozed off in her chair.',
         checkin: {
           mood: 5,
           sleep: 'Dozed in the chair, about 6 hours total',
           meals: 'Ate three meals',
-          pain: 'Stiff hands, 2/10',
+          pain: { location: 'Hands', severity: 2 },
           medicationTaken: 'no',
           socialContact: 'Granddaughter Grace visited for lunch',
+          loneliness: 'low',
+        },
+      },
+      {
+        daysAgo: 4,
+        durationS: 280,
+        status: 'completed',
+        wellbeingStatus: 'ok',
+        summary:
+          'Denise watched a pair of finches on her balcony and kept knitting. She had her morning pills. She struggled to open the pill bottle caps with her stiff hands.',
+        checkin: {
+          mood: 4,
+          sleep: 'About 7 hours',
+          meals: 'Good appetite',
+          pain: { location: 'Hands', severity: 3 },
+          medicationTaken: 'yes',
+          socialContact: 'Short chat with the building manager',
+          loneliness: 'low',
         },
       },
       {
         daysAgo: 5,
         durationS: 270,
+        status: 'completed',
+        wellbeingStatus: 'ok',
         summary:
           'Denise spotted a cardinal on her balcony and described it in detail. She took her morning pills with her tea. Evening doses were not discussed.',
         checkin: {
           mood: 5,
           sleep: 'About 8 hours',
           meals: 'Good appetite',
-          pain: 'None reported',
+          pain: null,
           medicationTaken: 'yes',
           socialContact: 'Phone call with a friend from church',
+          loneliness: 'low',
+        },
+      },
+      {
+        daysAgo: 6,
+        durationS: 265,
+        status: 'completed',
+        wellbeingStatus: 'ok',
+        summary:
+          'Denise was bright and talkative and watched her favourite game show. She had her morning pills and reported no swelling.',
+        checkin: {
+          mood: 5,
+          sleep: 'About 8 hours',
+          meals: 'Ate three meals',
+          pain: null,
+          medicationTaken: 'yes',
+          socialContact: 'Neighbour dropped by with the newspaper',
+          loneliness: 'low',
         },
       },
     ],
