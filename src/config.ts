@@ -74,6 +74,8 @@ export const configSchema = z.object({
   GUEST_CALL_WRAP_UP_S: numberWithDefault(180),
   GUEST_CALL_MAX_S: numberWithDefault(240),
   HANDOFF_DIAL_TIMEOUT_S: numberWithDefault(20),
+  // Seconds of silence after the agent speaks before it asks if the caller is still there; 0 turns it off.
+  SILENCE_PROMPT_S: numberWithDefault(10),
   GUEST_BROWSER_TOKENS_PER_IP_HOUR: z.preprocess(
     blankToUndefined,
     z.coerce.number().int().nonnegative().default(5),

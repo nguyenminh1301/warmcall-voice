@@ -110,6 +110,33 @@ describe('POST /twilio/status', () => {
     ]);
   });
 
+  it('retries a call that only reached an answering machine, like no-answer', async () => {
+    await start();
+    db.prepare("UPDATE scheduled_calls SET last_status = 'voicemail' WHERE id = ?").run(scheduledId);
+
+    // A progress callback must not hide the voicemail outcome.
+    await post({ CallSid: 'CA1', CallStatus: 'in-progress' });
+    expect(getScheduledCall(db, scheduledId)?.lastStatus).toBe('voicemail');
+
+    await post({ CallSid: 'CA1', CallStatus: 'completed', CallDuration: '20' });
+    expect(getScheduledCall(db, scheduledId)).toMatchObject({
+      status: 'pending',
+      lastStatus: 'voicemail',
+      dueAt: '2026-06-10T16:10:00.000Z',
+    });
+  });
+
+  it('raises one unreachable alert when every attempt reached voicemail', async () => {
+    await start();
+    for (const sid of ['CA1', 'CA2', 'CA3']) {
+      if (sid !== 'CA1') markPlaced(db, scheduledId, sid);
+      db.prepare("UPDATE scheduled_calls SET last_status = 'voicemail' WHERE id = ?").run(scheduledId);
+      await post({ CallSid: sid, CallStatus: 'completed' });
+    }
+    expect(getScheduledCall(db, scheduledId)).toMatchObject({ status: 'failed', lastStatus: 'voicemail' });
+    expect(db.prepare('SELECT reason FROM alerts').all()).toEqual([{ reason: 'Unreachable after 3 attempts' }]);
+  });
+
   it('ignores a callback from an earlier attempt', async () => {
     await start();
     const response = await post({ CallSid: 'CAold', CallStatus: 'failed' });

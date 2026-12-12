@@ -17,6 +17,7 @@ import {
   publishHandoffRinging,
   publishHandoffUnanswered,
 } from '../events/publish.js';
+import { recordLastStatus } from '../db/schedule.js';
 import { findVoice } from '../relay/voices.js';
 import {
   HANGUP_TWIML,
@@ -35,6 +36,8 @@ const UNKNOWN_CALLER_GREETING =
   'Hi, this is Wren from Sunrise Care. This is a demo of WarmCall, a check-in caller, and everything here is fictional. What\'s your first name?';
 const NO_ONE_AVAILABLE_GREETING =
   "I'm sorry, nobody from the team could pick up right now. I've written everything down and someone will call you back soon. Is there anything else you'd like me to pass on?";
+/** `AnsweredBy` values that mean an answering machine finished its greeting, or a fax. */
+const VOICEMAIL_ANSWERED_BY = /^(machine_end_(beep|silence|other)|fax)$/;
 const MAX_REASON_LENGTH = 120;
 const MAX_SUMMARY_LENGTH = 500;
 const MAX_WHISPER_SUMMARY_LENGTH = 220;
@@ -137,7 +140,7 @@ export function registerTwimlRoutes(
     if (from.startsWith('client:guest-')) {
       if (countBrowserCallsToday(db, now) >= config.GUEST_BROWSER_CALLS_DAILY_CAP) {
         return sayAndHangupTwiml(
-          'Thanks for trying WarmCall. We have reached the number of demo calls for today. Please try again tomorrow.',
+          "Thanks for trying WarmCall. We've reached today's limit on demo calls, so please try again tomorrow.",
         );
       }
       const session = guestSessions?.lookup(from.slice('client:'.length));
@@ -200,6 +203,19 @@ export function registerTwimlRoutes(
     if (!scheduled || !person) {
       request.log.warn({ scheduledCallId: asString(query.scheduledCallId) }, 'outbound twiml for unknown scheduled call');
       return HANGUP_TWIML;
+    }
+
+    const body = (request.body ?? {}) as Record<string, unknown>;
+    if (VOICEMAIL_ANSWERED_BY.test(asString(body.AnsweredBy))) {
+      // Leave a short fixed message, no health words, and let the status callback retry later.
+      recordLastStatus(db, scheduled.id, 'voicemail');
+      request.log.info({ scheduledCallId: scheduled.id, answeredBy: body.AnsweredBy }, 'call.voicemail');
+      const greeting = hasName(person) ? `Hi ${person.preferredName}, it's` : "Hi, it's";
+      return sayAndHangupTwiml(
+        person.type === 'resident'
+          ? `${greeting} Wren from Sunrise Care with your check-in. I'll try again later. Take care.`
+          : `${greeting} Wren from Sunrise Care, returning your call. Sorry I missed you. I'll try again later. Take care.`,
+      );
     }
 
     const params = {

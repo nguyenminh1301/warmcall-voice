@@ -67,6 +67,14 @@ describe('loadConfig', () => {
     expect(config.DEEPSEEK_MODEL).toBe('deepseek-chat');
   });
 
+  it('checks on a silent caller after 10 seconds by default and accepts 0 to turn it off', () => {
+    expect(loadConfig({}).SILENCE_PROMPT_S).toBe(10);
+    expect(loadConfig({ SILENCE_PROMPT_S: '' }).SILENCE_PROMPT_S).toBe(10);
+    expect(loadConfig({ SILENCE_PROMPT_S: '0' }).SILENCE_PROMPT_S).toBe(0);
+    expect(loadConfig({ SILENCE_PROMPT_S: '15' }).SILENCE_PROMPT_S).toBe(15);
+    expect(() => loadConfig({ SILENCE_PROMPT_S: '-1' })).toThrow();
+  });
+
   it('keeps outbound calls off by default and applies call-flow defaults', () => {
     const config = loadConfig({});
 

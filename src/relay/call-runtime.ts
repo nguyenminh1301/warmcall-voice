@@ -53,8 +53,10 @@ export interface CallRuntimeDeps {
   guestCallbackDailyCap?: number;
   /** Delay before `end` after the closing line; defaults to a length-based estimate. */
   endDelayMs?: (spokenText: string) => number;
-  /** Timer for the delayed `end` and the call limits; replaced in tests. */
+  /** Timer for the delayed `end`, the call limits and the silence checks; replaced in tests. */
   setTimer?: SetTimer;
+  /** Seconds of silence before the agent asks if the caller is still there; 0 or unset is off. */
+  silencePromptS?: number;
 }
 
 /** Everything one call needs, created when its setup frame arrives. */
@@ -260,6 +262,8 @@ export function startCallRuntime(deps: CallRuntimeDeps, setup: SetupFrame): Call
     }),
     ...(deps.endDelayMs === undefined ? {} : { endDelayMs: deps.endDelayMs }),
     setTimer,
+    // Text sessions have no spoken silence to wait for.
+    silencePromptS: channel === 'text' ? 0 : (deps.silencePromptS ?? 0),
     log,
     onTurn: recordTurn,
     onCrisis: (kind, utterance) => {
@@ -291,6 +295,7 @@ export function startCallRuntime(deps: CallRuntimeDeps, setup: SetupFrame): Call
   // ConversationRelay speaks the welcome greeting itself; the TwiML repeats it as a parameter.
   session.recordGreeting((params.greeting ?? '').slice(0, MAX_GREETING_LENGTH));
 
+  let finished = false;
   const cancelTimers: (() => void)[] = [];
   if (wrapUpS > 0) {
     cancelTimers.push(
@@ -314,6 +319,9 @@ export function startCallRuntime(deps: CallRuntimeDeps, setup: SetupFrame): Call
     callKey,
     startedAt,
     finish: () => {
+      // The socket close and a failure path can both finish the call; it ends once.
+      if (finished) return;
+      finished = true;
       for (const cancel of cancelTimers) cancel();
       cancelTimers.length = 0;
       session.close();

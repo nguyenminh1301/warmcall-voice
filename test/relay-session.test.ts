@@ -9,7 +9,7 @@ import type { ReplyRouter } from '../src/llm/router/router.js';
 import { AllProvidersFailedError } from '../src/llm/router/router.js';
 import type { RouteRequest, RouterEvent } from '../src/llm/router/types.js';
 import type { OutgoingMessage } from '../src/relay/protocol.js';
-import { RelaySession, isFiller, isMutualGoodbye, speechDelayMs, type SetTimer, type TurnRecord } from '../src/relay/session.js';
+import { RelaySession, isFatalRelayError, isFiller, isMutualGoodbye, speechDelayMs, type SetTimer, type TurnRecord } from '../src/relay/session.js';
 
 const prompt = (text: string, last = true): string =>
   JSON.stringify({ type: 'prompt', voicePrompt: text, lang: 'en-US', last });
@@ -228,7 +228,7 @@ describe('RelaySession replies', () => {
       log,
     });
     await session.handle(JSON.stringify({ type: 'error', description: 'bad' }));
-    expect(log).toHaveBeenCalledWith('relay.error', { description: 'bad' });
+    expect(log).toHaveBeenCalledWith('relay.error', { description: 'bad', count: 1 });
   });
 });
 
@@ -795,5 +795,265 @@ describe('RelaySession empty and filler turns', () => {
     await session.handle(prompt('I think so'));
     expect(requests).toHaveLength(1);
     expect(requests[0]?.messages).toEqual([{ role: 'user', content: 'Hmm. I think so' }]);
+  });
+});
+
+describe('RelaySession silence checks', () => {
+  function manualTimer() {
+    const pending: { run: () => void; ms: number; cancelled: boolean }[] = [];
+    const setTimer: SetTimer = (run, ms) => {
+      const entry = {
+        run: () => {
+          entry.cancelled = true;
+          run();
+        },
+        ms,
+        cancelled: false,
+      };
+      pending.push(entry);
+      return () => {
+        entry.cancelled = true;
+      };
+    };
+    /** Runs the one live timer, as if its delay had passed. */
+    const fireLive = (): void => {
+      const live = pending.filter((entry) => !entry.cancelled);
+      expect(live).toHaveLength(1);
+      live[0]?.run();
+    };
+    const live = () => pending.filter((entry) => !entry.cancelled);
+    return { pending, setTimer, fireLive, live };
+  }
+
+  function build(seconds: number) {
+    const timer = manualTimer();
+    const sent: OutgoingMessage[] = [];
+    const turns: TurnRecord[] = [];
+    const ctx: CallContext = {
+      callId: 7,
+      direction: 'inbound',
+      purpose: 'inbound',
+      verified: true,
+      verifyFailures: 0,
+    };
+    const router: ReplyRouter = {
+      stream: () => simple({} as RouteRequest),
+      forgetCall: vi.fn(),
+    };
+    const session = new RelaySession({
+      send: (message) => sent.push(message),
+      router,
+      ctx,
+      taskClass: 'conversation',
+      callKey: '7',
+      buildInstructions: () => 'test',
+      tools: {},
+      endDelayMs: () => 0,
+      setTimer: timer.setTimer,
+      silencePromptS: seconds,
+      onTurn: (turn) => turns.push(turn),
+    });
+    return { timer, sent, turns, session, ctx };
+  }
+
+  it('waits for the speech and then the silence window after a reply', async () => {
+    const { timer, session } = build(10);
+    await session.handle(prompt('Hi'));
+    expect(timer.live()).toHaveLength(1);
+    expect(timer.live()[0]?.ms).toBe(speechDelayMs('Hello there') + 10_000);
+  });
+
+  it('asks twice, then says goodbye and ends the call', async () => {
+    const { timer, session, sent, turns } = build(10);
+    await session.handle(prompt('Hi'));
+    sent.length = 0;
+
+    timer.fireLive();
+    expect(sent).toEqual([
+      { type: 'text', token: CANNED.stillThere, last: false },
+      { type: 'text', token: '', last: true },
+    ]);
+    timer.fireLive();
+    expect(sent.at(-1)).toEqual({ type: 'text', token: '', last: true });
+    expect(sent.some((m) => m.type === 'text' && m.token === CANNED.stillThereAgain)).toBe(true);
+    expect(sent.some((m) => m.type === 'end')).toBe(false);
+
+    timer.fireLive();
+    expect(sent.some((m) => m.type === 'text' && m.token === CANNED.silenceGoodbye)).toBe(true);
+    expect(sent.at(-1)).toEqual({ type: 'end' });
+    expect(turns.map((turn) => turn.text).slice(-3)).toEqual([
+      CANNED.stillThere,
+      CANNED.stillThereAgain,
+      CANNED.silenceGoodbye,
+    ]);
+    expect(timer.live()).toHaveLength(0);
+  });
+
+  it.each([
+    ['a partial prompt', prompt('I was', false)],
+    ['an interrupt', interrupt('Hello')],
+    ['a filler prompt', prompt('hmm')],
+  ])('restarts the timer for %s without speaking', async (_name, frame) => {
+    const { timer, session, sent } = build(10);
+    await session.handle(prompt('Hi'));
+    const before = timer.pending.length;
+    sent.length = 0;
+
+    await session.handle(frame);
+
+    expect(sent).toEqual([]);
+    expect(timer.pending.length).toBeGreaterThan(before);
+    expect(timer.live()).toHaveLength(1);
+    expect(timer.live()[0]?.ms).toBe(10_000);
+  });
+
+  it('starts counting again once the caller answers a check', async () => {
+    const { timer, session, sent } = build(10);
+    await session.handle(prompt('Hi'));
+    timer.fireLive();
+    await session.handle(prompt('Yes, sorry'));
+    sent.length = 0;
+    timer.fireLive();
+    expect(sent.some((m) => m.type === 'text' && m.token === CANNED.stillThere)).toBe(true);
+  });
+
+  it('does not run a check while a reply is streaming', async () => {
+    const timer = manualTimer();
+    const router: ReplyRouter = {
+      stream: (req) =>
+        (async function* () {
+          yield meta();
+          yield text('Let me think');
+          await untilAborted(req.signal);
+        })(),
+      forgetCall: vi.fn(),
+    };
+    const sent: OutgoingMessage[] = [];
+    const session = new RelaySession({
+      send: (message) => sent.push(message),
+      router,
+      ctx: { callId: 1, direction: 'inbound', purpose: 'inbound', verified: true, verifyFailures: 0 },
+      taskClass: 'conversation',
+      callKey: '1',
+      buildInstructions: () => 'test',
+      tools: {},
+      setTimer: timer.setTimer,
+      silencePromptS: 10,
+    });
+    const handled = session.handle(prompt('Hi'));
+    await tick();
+    expect(timer.live()).toHaveLength(0);
+    session.close();
+    await handled;
+  });
+
+  it('never checks once the call is ending for a handoff', async () => {
+    const { timer, session, sent, ctx } = build(10);
+    ctx.pendingAction = {
+      type: 'handoff',
+      reason: 'wants a person',
+      reasonCode: 'explicit_request',
+      summary: 'Asked for a person.',
+    };
+    await session.handle(prompt('Can I talk to a person'));
+    expect(sent.at(-1)?.type).toBe('end');
+    expect(timer.live()).toHaveLength(0);
+  });
+
+  it('never checks after close and stays off when silencePromptS is 0', async () => {
+    const closed = build(10);
+    await closed.session.handle(prompt('Hi'));
+    closed.session.close();
+    expect(closed.timer.live()).toHaveLength(0);
+
+    const off = build(0);
+    await off.session.handle(prompt('Hi'));
+    expect(off.timer.pending).toHaveLength(0);
+  });
+
+  it('times the first check from the greeting', () => {
+    const { timer, session } = build(10);
+    session.recordGreeting('Hi, this is Wren.');
+    expect(timer.live()[0]?.ms).toBe(speechDelayMs('Hi, this is Wren.') + 10_000);
+  });
+});
+
+describe('RelaySession hang-up and relay errors', () => {
+  it('stores what was sent of a reply cut off by a hang-up as an interrupted turn', async () => {
+    const { session, sent, turns } = setup(async function* (req) {
+      yield meta();
+      yield text('I am glad you called, ');
+      await untilAborted(req.signal);
+    });
+    const handled = session.handle(prompt('Hi'));
+    await tick();
+
+    session.close();
+    await handled;
+
+    expect(turns.at(-1)).toMatchObject({
+      role: 'assistant',
+      text: 'I am glad you called, ',
+      interrupted: true,
+    });
+    expect(session.turns[0]?.interrupted).toBe(true);
+    // Nothing more is sent after the hang-up.
+    expect(sent.some((m) => m.type === 'end')).toBe(false);
+    await session.handle(prompt('Hello?'));
+    expect(turns.filter((turn) => turn.role === 'user')).toHaveLength(1);
+  });
+
+  it('logs and counts a non-fatal relay error and keeps the call going', async () => {
+    const log = vi.fn();
+    const sent: OutgoingMessage[] = [];
+    const session = new RelaySession({
+      send: (message) => sent.push(message),
+      router: { stream: () => simple({} as RouteRequest), forgetCall: vi.fn() },
+      ctx: { callId: 1, direction: 'inbound', purpose: 'inbound', verified: true, verifyFailures: 0 },
+      taskClass: 'conversation',
+      callKey: '1',
+      buildInstructions: () => 'test',
+      tools: {},
+      endDelayMs: () => 0,
+      log,
+    });
+
+    await session.handle(JSON.stringify({ type: 'error', description: 'Unable to synthesize one token' }));
+    await session.handle(JSON.stringify({ type: 'error', description: 'Slow audio' }));
+
+    expect(session.relayErrors).toBe(2);
+    expect(log).toHaveBeenCalledWith('relay.error', { description: 'Slow audio', count: 2 });
+    expect(sent).toEqual([]);
+    await session.handle(prompt('Hi'));
+    expect(sent.at(0)).toMatchObject({ type: 'text' });
+  });
+
+  it('ends gracefully on a fatal relay error and raises the agent-failure alert', async () => {
+    const { session, sent, onAgentFailure, turns } = setup(simple);
+
+    await session.handle(
+      JSON.stringify({ type: 'error', description: 'Fatal: speech provider unauthorized' }),
+    );
+
+    expect(sent).toEqual([
+      { type: 'text', token: CANNED.closeAfterFailures, last: false },
+      { type: 'text', token: '', last: true },
+      { type: 'end' },
+    ]);
+    expect(onAgentFailure).toHaveBeenCalledTimes(1);
+    expect(turns.at(-1)).toMatchObject({ text: CANNED.closeAfterFailures, failed: true });
+
+    await session.handle(JSON.stringify({ type: 'error', description: 'Fatal again' }));
+    expect(onAgentFailure).toHaveBeenCalledTimes(1);
+    expect(sent.filter((m) => m.type === 'end')).toHaveLength(1);
+  });
+
+  it.each([
+    ['Fatal error', true],
+    ['Unsupported language', true],
+    ['Invalid message received', false],
+    ['Slow audio', false],
+  ])('classifies %j as fatal: %s', (description, fatal) => {
+    expect(isFatalRelayError(description)).toBe(fatal);
   });
 });

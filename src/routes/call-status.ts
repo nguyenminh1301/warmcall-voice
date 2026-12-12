@@ -17,7 +17,7 @@ export interface CallStatusDeps {
   clock?: () => Date;
 }
 
-const RETRYABLE = new Set(['no-answer', 'busy', 'failed']);
+const RETRYABLE = new Set(['no-answer', 'busy', 'failed', 'voicemail']);
 const FINISHED = new Set(['completed', 'no-answer', 'busy', 'failed', 'canceled']);
 
 /**
@@ -53,6 +53,9 @@ export function registerCallStatusRoute(app: FastifyInstance, deps: CallStatusDe
       }
 
       const now = clock();
+      // The call connected but only to an answering machine: it counts as unanswered.
+      const reachedVoicemail = scheduled.lastStatus === 'voicemail';
+      const outcome = reachedVoicemail && callStatus === 'completed' ? 'voicemail' : callStatus;
       if (callSid && FINISHED.has(callStatus)) {
         const duration = Number(body.CallDuration);
         db.prepare('UPDATE calls SET status = ?, duration_s = COALESCE(?, duration_s) WHERE twilio_sid = ?').run(
@@ -66,16 +69,16 @@ export function registerCallStatusRoute(app: FastifyInstance, deps: CallStatusDe
         return reply.code(204).send();
       }
 
-      if (RETRYABLE.has(callStatus)) {
+      if (RETRYABLE.has(outcome)) {
         if (scheduled.attempts <= config.OUTBOUND_MAX_RETRIES) {
           const dueAt = new Date(now.getTime() + config.OUTBOUND_RETRY_DELAY_S * 1000);
-          rescheduleRetry(db, scheduled.id, dueAt, callStatus);
+          rescheduleRetry(db, scheduled.id, dueAt, outcome);
           request.log.info(
-            { scheduledCallId: scheduled.id, attempts: scheduled.attempts, callStatus },
+            { scheduledCallId: scheduled.id, attempts: scheduled.attempts, callStatus: outcome },
             'call.retry_scheduled',
           );
         } else {
-          markResult(db, scheduled.id, 'failed', callStatus);
+          markResult(db, scheduled.id, 'failed', outcome);
           insertAlert(db, {
             personId: scheduled.personId,
             level: 'attention',
@@ -92,7 +95,7 @@ export function registerCallStatusRoute(app: FastifyInstance, deps: CallStatusDe
         markResult(db, scheduled.id, 'done', 'completed');
       } else if (callStatus === 'canceled') {
         markResult(db, scheduled.id, 'cancelled', 'canceled');
-      } else {
+      } else if (!reachedVoicemail) {
         recordLastStatus(db, scheduled.id, callStatus);
       }
       return reply.code(204).send();
