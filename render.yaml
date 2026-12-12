@@ -79,6 +79,14 @@ services:
         sync: false
       - key: RELAY_SPEECH_MODEL
         sync: false
+      - key: RELAY_TURN_DETECTION
+        sync: false
+      - key: RELAY_SPEECH_TIMEOUT_MS
+        sync: false
+      - key: RELAY_INTERRUPT_SENSITIVITY
+        sync: false
+      - key: RELAY_IGNORE_BACKCHANNEL
+        sync: false
       - key: GEMINI_MODEL
         sync: false
       - key: OPENROUTER_MODEL

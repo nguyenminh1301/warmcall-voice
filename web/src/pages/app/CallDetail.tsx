@@ -4,6 +4,7 @@ import type { CallDetailResponse, ToolItem, TurnItem } from '@shared/api-types';
 import { Avatar, Banner, EmptyState, LatencyBar, StatusPill, ToolEvent, TranscriptTurn } from '../../components';
 import { PageHeader, Panel, QueryState } from '../../components/app';
 import { HandoffChip } from '../../components/live';
+import { describeTool } from '../live/format';
 import { reasonCodeInfo } from '../live/handoff';
 import { callStatusLabel, directionLabel, formatDuration, formatMs, formatTime, formatUsd, photoFor, sentenceCase, wellbeingLabel } from './shared/format';
 
@@ -31,11 +32,6 @@ function checkinRows(checkin: unknown): [string, string][] {
   return Object.entries(checkin as Record<string, unknown>).map(([key, value]) => [sentenceCase(key.replace(/([A-Z])/g, ' $1').toLowerCase()), plain(value)]);
 }
 
-function toolSummary(tool: ToolItem): string {
-  const text = `${plain(tool.input)} → ${plain(tool.output)}`;
-  return text.length > 220 ? `${text.slice(0, 217)}…` : text;
-}
-
 type Item = { at: string; order: number; turn?: TurnItem; tool?: ToolItem };
 
 function Transcript({ turns, tools }: { turns: TurnItem[]; tools: ToolItem[] }) {
@@ -52,13 +48,13 @@ function Transcript({ turns, tools }: { turns: TurnItem[]; tools: ToolItem[] }) 
       {items.map((item) => {
         if (item.tool !== undefined) {
           return (
-            <ToolEvent key={`tool-${String(item.order)}`} name={item.tool.name} time={formatTime(item.tool.at)}>
-              {toolSummary(item.tool)}
+            <ToolEvent key={`tool-${String(item.order)}`} time={formatTime(item.tool.at)}>
+              {describeTool(item.tool)}
             </ToolEvent>
           );
         }
         const turn = item.turn;
-        if (turn === undefined) return null;
+        if (turn === undefined || turn.text.trim() === '') return null;
         const agent = turn.role === 'agent';
         const first = turn.ttftMs;
         const total = turn.totalMs;

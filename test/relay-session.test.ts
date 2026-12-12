@@ -9,7 +9,7 @@ import type { ReplyRouter } from '../src/llm/router/router.js';
 import { AllProvidersFailedError } from '../src/llm/router/router.js';
 import type { RouteRequest, RouterEvent } from '../src/llm/router/types.js';
 import type { OutgoingMessage } from '../src/relay/protocol.js';
-import { RelaySession, isMutualGoodbye, speechDelayMs, type SetTimer, type TurnRecord } from '../src/relay/session.js';
+import { RelaySession, isFiller, isMutualGoodbye, speechDelayMs, type SetTimer, type TurnRecord } from '../src/relay/session.js';
 
 const prompt = (text: string, last = true): string =>
   JSON.stringify({ type: 'prompt', voicePrompt: text, lang: 'en-US', last });
@@ -755,5 +755,45 @@ describe('RelaySession delayed end and time limit', () => {
     session.timeUp();
 
     expect(sent).toHaveLength(count);
+  });
+});
+
+describe('RelaySession empty and filler turns', () => {
+  it('stores and publishes no turn for a reply that only called a tool', async () => {
+    const silent: Script = async function* () {
+      yield meta();
+    };
+    const { session, turns } = setup(silent);
+    await session.handle(prompt('Hello'));
+    expect(turns.map((turn) => turn.role)).toEqual(['user']);
+  });
+
+  it('records the greeting as the first assistant turn and in the history', () => {
+    const { session, turns } = setup(simple);
+    session.recordGreeting('  Hi, this is Wren.  ');
+    session.recordGreeting('   ');
+    expect(turns).toEqual([
+      { idx: 0, role: 'assistant', text: 'Hi, this is Wren.', interrupted: false, hedged: false, fallback: false },
+    ]);
+    expect(session.history).toEqual([{ role: 'assistant', content: 'Hi, this is Wren.' }]);
+  });
+
+  it.each(['hmm', 'Uh.', 'um...', 'Uh-huh', 'mm', 'Erm,', 'hmm, uh'])('treats %j as filler', (value) => {
+    expect(isFiller(value)).toBe(true);
+  });
+
+  it.each(['', 'hmm yes', 'I am fine', 'ummm hello'])('does not treat %j as filler', (value) => {
+    expect(isFiller(value)).toBe(false);
+  });
+
+  it('keeps a filler prompt for the next prompt instead of replying', async () => {
+    const { session, requests, turns } = setup(simple);
+    await session.handle(prompt('Hmm.'));
+    expect(requests).toHaveLength(0);
+    expect(turns).toHaveLength(0);
+
+    await session.handle(prompt('I think so'));
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.messages).toEqual([{ role: 'user', content: 'Hmm. I think so' }]);
   });
 });

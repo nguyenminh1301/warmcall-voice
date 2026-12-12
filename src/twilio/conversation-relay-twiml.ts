@@ -47,12 +47,21 @@ export function conversationRelayTwiml(options: ConversationRelayTwimlOptions): 
     attributes.push(['speechModel', config.RELAY_SPEECH_MODEL]);
   }
   attributes.push(['language', config.RELAY_LANGUAGE], ['interruptible', 'any']);
+  attributes.push(['interruptSensitivity', config.RELAY_INTERRUPT_SENSITIVITY]);
+  attributes.push(['ignoreBackchannel', String(config.RELAY_IGNORE_BACKCHANNEL)]);
+  attributes.push(['turnDetection', String(config.RELAY_TURN_DETECTION)]);
+  if (config.RELAY_SPEECH_TIMEOUT_MS !== 'off') {
+    attributes.push(['speechTimeout', String(config.RELAY_SPEECH_TIMEOUT_MS)]);
+  }
   if (options.hints.length > 0) {
     attributes.push(['hints', options.hints.join(',')]);
   }
 
   const rendered = attributes.map(([name, value]) => `${name}="${escapeXml(value)}"`).join(' ');
-  const parameters = Object.entries(options.params)
+  // ConversationRelay speaks the greeting itself, so the server never sees it as a turn;
+  // passing it back as a parameter lets the call runtime record it in the transcript.
+  const allParams = { ...options.params, greeting: options.welcomeGreeting };
+  const parameters = Object.entries(allParams)
     .map(([name, value]) => `<Parameter name="${escapeXml(name)}" value="${escapeXml(value)}"/>`)
     .join('');
   const action = escapeXml(`https://${host}${options.actionPath}`);

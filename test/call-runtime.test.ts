@@ -391,3 +391,50 @@ describe('startCallRuntime reconnect', () => {
     expect(db.prepare("SELECT duration_s FROM calls WHERE twilio_sid = 'CA-same'").get()).toEqual({ duration_s: 180 });
   });
 });
+
+describe('startCallRuntime greeting', () => {
+  it('records the welcome greeting as the first assistant turn and publishes it', () => {
+    const db = openDatabase(':memory:');
+    seedIfEmpty(db, { now: new Date() });
+    const router: ReplyRouter = { stream: vi.fn<ReplyRouter['stream']>(), forgetCall: vi.fn() };
+    const runtime = startCallRuntime(
+      {
+        db,
+        router,
+        clock: () => new Date('2030-01-01T10:00:00Z'),
+        send: () => undefined,
+        log: () => undefined,
+        logError: () => undefined,
+      },
+      {
+        callSid: 'CAG1',
+        customParameters: { direction: 'inbound', personId: '1', greeting: 'Hi, this is Wren.' },
+      },
+    );
+
+    expect(
+      db
+        .prepare('SELECT idx, role, text FROM turns WHERE call_id = ? ORDER BY idx')
+        .all(runtime.ctx.callId),
+    ).toEqual([{ idx: 0, role: 'assistant', text: 'Hi, this is Wren.' }]);
+    expect(runtime.session.history).toEqual([{ role: 'assistant', content: 'Hi, this is Wren.' }]);
+  });
+
+  it('records nothing without a greeting parameter', () => {
+    const db = openDatabase(':memory:');
+    seedIfEmpty(db, { now: new Date() });
+    const router: ReplyRouter = { stream: vi.fn<ReplyRouter['stream']>(), forgetCall: vi.fn() };
+    const runtime = startCallRuntime(
+      {
+        db,
+        router,
+        clock: () => new Date('2030-01-01T10:00:00Z'),
+        send: () => undefined,
+        log: () => undefined,
+        logError: () => undefined,
+      },
+      { callSid: 'CAG2', customParameters: { direction: 'inbound', personId: '1' } },
+    );
+    expect(db.prepare('SELECT COUNT(*) AS n FROM turns WHERE call_id = ?').get(runtime.ctx.callId)).toEqual({ n: 0 });
+  });
+});

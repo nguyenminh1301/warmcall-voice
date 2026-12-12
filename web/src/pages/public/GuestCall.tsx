@@ -88,7 +88,7 @@ export function GuestCallPage() {
             {error !== undefined && detail === undefined ? (
               <Banner tone="danger">The transcript could not be loaded. {error.message}</Banner>
             ) : detail !== undefined ? (
-              <LiveTranscript turns={detail.turns} tools={detail.tools} callerLabel="You" follow={callLive} showLatency={false} />
+              <LiveTranscript turns={detail.turns} tools={detail.tools} callerLabel="You" follow={callLive} showLatency={false} showTools={false} />
             ) : lookup.notFound ? (
               <p style={{ margin: 0, color: 'var(--ink-muted)' }}>
                 We could not find a call for this link. Links only work for the call they were made for.

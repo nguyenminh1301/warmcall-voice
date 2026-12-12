@@ -69,6 +69,7 @@ export interface CallRuntime {
 
 const DIRECTIONS = ['inbound', 'outbound', 'browser', 'text'] as const;
 const PURPOSES = ['checkin', 'inbound', 'guest', 'no_one_available'] as const;
+const MAX_GREETING_LENGTH = 500;
 const E164 = /^\+[1-9]\d{7,14}$/;
 const VIEW_KEY = /^[0-9a-f]{32}$/;
 const defaultSetTimer: SetTimer = (run, ms) => {
@@ -286,6 +287,9 @@ export function startCallRuntime(deps: CallRuntimeDeps, setup: SetupFrame): Call
       });
     },
   });
+
+  // ConversationRelay speaks the welcome greeting itself; the TwiML repeats it as a parameter.
+  session.recordGreeting((params.greeting ?? '').slice(0, MAX_GREETING_LENGTH));
 
   const cancelTimers: (() => void)[] = [];
   if (wrapUpS > 0) {

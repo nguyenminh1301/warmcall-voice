@@ -161,6 +161,9 @@ describe('POST /twiml/inbound', () => {
       expect(response.body).toContain('<Parameter name="direction" value="inbound"/>');
       expect(response.body).toContain('<Parameter name="purpose" value="inbound"/>');
       expect(response.body).toContain(`<Parameter name="personId" value="${String(margaret?.id)}"/>`);
+      expect(response.body).toContain(
+        '<Parameter name="greeting" value="Hi Margaret, it&apos;s Wren from Sunrise Care. How are you doing today?"/>',
+      );
       expect(response.body).toContain('hints="');
     });
 
