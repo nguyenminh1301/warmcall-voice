@@ -50,12 +50,26 @@ const NAV_GROUPS: NavGroup[] = [
 
 const SEARCH_PAGES = NAV_GROUPS.flatMap((group) => group.items).map((item) => ({ label: item.label, to: item.to }));
 
+type ExtraIconName = 'transfers' | 'chevronUpDown' | 'arrowUpRight' | 'signOut' | 'signIn';
+
+const EXTRA_ICON_PATHS: Record<ExtraIconName, ReactNode> = {
+  transfers: <path d="M7 7h11l-3-3M17 17H6l3 3" />,
+  chevronUpDown: <path d="m8 9 4-4 4 4M8 15l4 4 4-4" />,
+  arrowUpRight: <path d="M7 17 17 7M8 7h9v9" />,
+  signOut: <path d="M9 4H5v16h4M16 8l4 4-4 4M20 12H9" />,
+  signIn: <path d="M15 4h4v16h-4M8 8l-4 4 4 4M4 12h11" />,
+};
+
+function isExtraIcon(name: string): name is ExtraIconName {
+  return name in EXTRA_ICON_PATHS;
+}
+
 /** Icons the shared icon set does not have. */
-function ShellIcon({ name, size = 18 }: { name: ShellIconName | 'chevronUpDown'; size?: number }) {
-  if (name !== 'transfers' && name !== 'chevronUpDown') return <Icon name={name} size={size} />;
+function ShellIcon({ name, size = 18 }: { name: ShellIconName | ExtraIconName; size?: number }) {
+  if (!isExtraIcon(name)) return <Icon name={name} size={size} />;
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      {name === 'transfers' ? <path d="M7 7h11l-3-3M17 17H6l3 3" /> : <path d="m8 9 4-4 4 4M8 15l4 4 4-4" />}
+      {EXTRA_ICON_PATHS[name]}
     </svg>
   );
 }
@@ -74,7 +88,7 @@ function pageTitle(pathname: string, transferName: string | null): string {
   return 'Today';
 }
 
-/** Below this width the sidebar becomes an overlay drawer opened from the top bar. Keep in sync with shell.css. */
+/** Below this width the sidebar becomes a sheet opened from the top bar. Keep in sync with shell.css. */
 const DRAWER_QUERY = '(max-width: 1023.98px)';
 
 function useDrawerMode(): boolean {
@@ -89,6 +103,24 @@ function useDrawerMode(): boolean {
   return matches;
 }
 
+const COLLAPSED_KEY = 'warmcall.sidebar.collapsed';
+
+function readCollapsed(): boolean {
+  try {
+    return window.localStorage.getItem(COLLAPSED_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function writeCollapsed(value: boolean): void {
+  try {
+    window.localStorage.setItem(COLLAPSED_KEY, value ? '1' : '0');
+  } catch {
+    // Storage can be blocked; the sidebar then simply forgets its state on reload.
+  }
+}
+
 interface AppShellProps {
   /** Number of calls in progress, shown as the ember badge on "Live calls". Hidden at zero. */
   liveCalls?: number;
@@ -99,31 +131,39 @@ interface AppShellProps {
   children: ReactNode;
 }
 
-/** Account button at the foot of the sidebar. Its menu holds sign in or sign out and the fictional-data notice. */
-function AccountMenu({ admin }: { admin: boolean }) {
+/** Account button at the foot of the sidebar. Its popover holds settings, the website link, sign in or out, and the fictional-data notice. */
+function AccountMenu({ admin, rail, onChoose }: { admin: boolean; rail: boolean; onChoose: () => void }) {
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!open) return;
+    menu.current?.querySelector<HTMLElement>('a, button')?.focus();
     const onDown = (event: MouseEvent) => {
       if (event.target instanceof Node && root.current?.contains(event.target) !== true) setOpen(false);
     };
     const onKey = (event: globalThis.KeyboardEvent) => {
       if (event.key === 'Escape') {
+        event.stopPropagation();
         setOpen(false);
         button.current?.focus();
       }
     };
     document.addEventListener('mousedown', onDown);
-    document.addEventListener('keydown', onKey);
+    document.addEventListener('keydown', onKey, true);
     return () => {
       document.removeEventListener('mousedown', onDown);
-      document.removeEventListener('keydown', onKey);
+      document.removeEventListener('keydown', onKey, true);
     };
   }, [open]);
+
+  const choose = () => {
+    setOpen(false);
+    onChoose();
+  };
 
   const signOut = () => {
     apiSend('DELETE', '/api/admin/session')
@@ -136,29 +176,40 @@ function AccountMenu({ admin }: { admin: boolean }) {
       });
   };
 
-  const itemClass =
-    'flex min-h-10 w-full items-center rounded-xl border-0 bg-transparent px-2.5 text-left text-sm text-ink no-underline hover:bg-sand cursor-pointer';
+  const itemClass = 'app-account-item';
 
   return (
-    <div ref={root} className="app-account relative border-t border-hairline">
+    <div
+      ref={root}
+      className="app-account"
+      onBlur={(event) => {
+        if (open && event.relatedTarget instanceof Node && root.current?.contains(event.relatedTarget) !== true) setOpen(false);
+      }}
+    >
       {open && (
-        <div
-          id="account-menu"
-          className="absolute inset-x-2 bottom-[calc(100%+4px)] z-50 rounded-2xl border border-line bg-white p-2 shadow-[0_18px_48px_rgba(43,36,32,0.14)]"
-        >
+        <div ref={menu} id="account-menu" className="app-account-menu">
+          <Link to="/app/settings" className={itemClass} onClick={choose}>
+            <ShellIcon name="settings" size={18} />
+            Settings
+          </Link>
+          <Link to="/" className={itemClass} onClick={choose}>
+            <ShellIcon name="arrowUpRight" size={18} />
+            Back to website
+          </Link>
+          <div className="app-account-divider" role="separator" />
           {admin ? (
             <button type="button" className={itemClass} onClick={signOut}>
+              <ShellIcon name="signOut" size={18} />
               Sign out
             </button>
           ) : (
-            <Link to="/app/sign-in" className={itemClass} onClick={() => { setOpen(false); }}>
+            <Link to="/app/sign-in" className={itemClass} onClick={choose}>
+              <ShellIcon name="signIn" size={18} />
               Sign in
             </Link>
           )}
-          {error !== null && <p role="alert" className="m-0 px-2.5 py-1 text-xs text-[#B91C1C]">{error}</p>}
-          <p className="m-0 border-t border-hairline px-2.5 pb-1 pt-2 text-xs leading-[18px] text-muted">
-            Demo data. Sunrise Care and its residents are fictional.
-          </p>
+          {error !== null && <p role="alert" className="app-account-error">{error}</p>}
+          <p className="app-account-note">Demo data. Sunrise Care and its residents are fictional.</p>
         </div>
       )}
       <button
@@ -168,11 +219,12 @@ function AccountMenu({ admin }: { admin: boolean }) {
         aria-expanded={open}
         aria-controls={open ? 'account-menu' : undefined}
         aria-label="Account menu, Dana Ruiz"
+        title={rail ? 'Dana Ruiz' : undefined}
         onClick={() => { setOpen((value) => !value); }}
-        className="flex w-full cursor-pointer items-center gap-2.5 border-0 bg-transparent px-3.5 py-3 text-left font-[inherit] text-inherit"
+        className="app-account-button"
       >
-        <img src="/brand/photos/dana.jpg" alt="" className="size-8 flex-none rounded-full bg-[#E3F2EA] object-cover" />
-        <span className="app-sidebar-user min-w-0 flex-1">
+        <img src="/brand/photos/dana.jpg" alt="" className="app-account-avatar" />
+        <span className="app-sidebar-user app-account-text">
           <span className="block text-sm">Dana Ruiz</span>
           <span className="block text-xs text-muted">Sunrise Care · on duty</span>
         </span>
@@ -188,10 +240,12 @@ export function AppShell({ liveCalls = 0, openAlerts = 0, admin = false, childre
   const { pathname } = useLocation();
   const drawerMode = useDrawerMode();
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState(readCollapsed);
+  const [searchOpen, setSearchOpen] = useState(false);
   const [eventRinging, setEventRinging] = useState(false);
   const menuButton = useRef<HTMLButtonElement>(null);
   const sidebar = useRef<HTMLElement>(null);
+  const mainColumn = useRef<HTMLDivElement>(null);
   const open = drawerMode && drawerOpen;
 
   // Residents and recent calls feed the search box; the call list also tells the shell whether a transfer is waiting.
@@ -225,7 +279,21 @@ export function AppShell({ liveCalls = 0, openAlerts = 0, admin = false, childre
   // Close the drawer after navigating and when the viewport grows past the drawer breakpoint.
   useEffect(() => {
     setDrawerOpen(false);
+    setSearchOpen(false);
   }, [pathname, drawerMode]);
+
+  // While the sheet is open the page behind it is inert and does not scroll.
+  useEffect(() => {
+    const column = mainColumn.current;
+    if (!open || column === null) return;
+    column.setAttribute('inert', '');
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      column.removeAttribute('inert');
+      document.body.style.overflow = previous;
+    };
+  }, [open]);
 
   // Move focus into the drawer when it opens.
   useEffect(() => {
@@ -259,8 +327,13 @@ export function AppShell({ liveCalls = 0, openAlerts = 0, admin = false, childre
 
   const toggleMenu = () => {
     if (drawerMode) setDrawerOpen((value) => !value);
-    else setCollapsed((value) => !value);
+    else {
+      const next = !collapsed;
+      setCollapsed(next);
+      writeCollapsed(next);
+    }
   };
+  const rail = collapsed && !drawerMode;
   const menuLabel = drawerMode ? (open ? 'Close menu' : 'Open menu') : collapsed ? 'Expand sidebar' : 'Collapse sidebar';
 
   return (
@@ -279,7 +352,7 @@ export function AppShell({ liveCalls = 0, openAlerts = 0, admin = false, childre
                 const count = item.badge === undefined ? 0 : counts[item.badge];
                 const ember = item.badge === 'live' || item.badge === 'transfers';
                 return (
-                  <NavLink key={item.to} to={item.to} end={item.end ?? false} className="app-nav-link" title={item.label}>
+                  <NavLink key={item.to} to={item.to} end={item.end ?? false} className="app-nav-link" title={rail ? item.label : undefined} aria-label={item.label}>
                     <ShellIcon name={item.icon} />
                     <span className="app-nav-label">{item.label}</span>
                     {count > 0 && (
@@ -296,10 +369,10 @@ export function AppShell({ liveCalls = 0, openAlerts = 0, admin = false, childre
             </div>
           ))}
         </div>
-        <AccountMenu admin={admin} />
+        <AccountMenu admin={admin} rail={rail} onChoose={() => { setDrawerOpen(false); }} />
       </nav>
-      {open && <div className="app-scrim" aria-hidden="true" onClick={() => { closeDrawer(true); }} />}
-      <div className="app-main-column">
+      <div className="app-scrim" aria-hidden="true" onClick={() => { closeDrawer(true); }} />
+      <div ref={mainColumn} className="app-main-column">
         <header className="app-topbar">
           <button
             ref={menuButton}
@@ -312,32 +385,44 @@ export function AppShell({ liveCalls = 0, openAlerts = 0, admin = false, childre
           >
             <Icon name="sidebar" />
           </button>
-          <Link to="/app" className="app-topbar-logo" aria-label="WarmCall, today">
-            <img src="/brand/logo/warmcall-horizontal.svg" alt="" />
-          </Link>
           <span className="app-topbar-divider" aria-hidden="true" />
           <span className="app-topbar-title">{pageTitle(pathname, transferName)}</span>
           <div className="app-search">
             <SearchBox people={people.data ?? []} calls={calls.data ?? []} pages={SEARCH_PAGES} />
           </div>
+          <button
+            type="button"
+            className="wc-icon-btn app-search-toggle"
+            aria-label={searchOpen ? 'Close search' : 'Search'}
+            aria-expanded={searchOpen}
+            aria-controls="app-search-panel"
+            onClick={() => { setSearchOpen((value) => !value); }}
+          >
+            <Icon name={searchOpen ? 'close' : 'search'} />
+          </button>
           {transfersWaiting > 0 && !onTransfersPage && (
-            <Link
-              to="/app/handoff"
-              className="app-pill-transfer"
-            >
+            <Link to="/app/handoff" className="app-pill-transfer" aria-label="Transfer waiting">
               <span className="app-bead" aria-hidden="true" />
-              Transfer waiting
+              <span className="app-pill-text">Transfer waiting</span>
             </Link>
           )}
           {!onSchedulePage && (
-            <Link
-              to="/app/schedule"
-              aria-label="Schedule a call"
-              className="app-btn-primary"
-            >
+            <Link to="/app/schedule" aria-label="Schedule a call" className="app-btn-primary">
               <Icon name="plus" size={15} />
-              <span className="max-sm:hidden">Schedule a call</span>
+              <span className="app-btn-text">Schedule a call</span>
             </Link>
+          )}
+          {searchOpen && (
+            <div id="app-search-panel" className="app-search-panel">
+              <SearchBox
+                people={people.data ?? []}
+                calls={calls.data ?? []}
+                pages={SEARCH_PAGES}
+                fullWidth
+                autoFocus
+                onDone={() => { setSearchOpen(false); }}
+              />
+            </div>
           )}
         </header>
         <main className="app-main">{children}</main>

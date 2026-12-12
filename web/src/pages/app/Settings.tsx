@@ -3,12 +3,13 @@ import { ApiError, useApi } from '../../api/client';
 import type { OverviewResponse, SettingsResponse } from '@shared/api-types';
 import { Banner, Button, EmptyState } from '../../components';
 import { PageHeader, Panel, QueryState } from '../../components/app';
+import { LoadingRegion, SkeletonPanel } from '../../components/app/QueryState';
 import { formatUsd, formatWhen, pauseReasonLabel, sentenceCase } from './shared/format';
 import { useAdmin } from './shared/useAdmin';
 
 function Row({ label, help, children }: { label: string; help?: string; children: React.ReactNode }) {
   return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '14px 0', borderTop: '1px solid #F1ECE6' }}>
+    <div className="ap-setting" style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '14px 0', borderTop: '1px solid #F1ECE6' }}>
       <div style={{ flex: 1, minWidth: 0 }}>
         <p style={{ margin: 0, fontSize: 14 }}>{label}</p>
         {help !== undefined && <p className="ap-small" style={{ fontSize: 13 }}>{help}</p>}
@@ -107,7 +108,9 @@ export function SettingsPage() {
       <PageHeader title="Settings" subtitle="Only coordinators with the admin token can see these" />
       {overview.data !== undefined && <Budget spend={overview.data.spend} />}
       {!ready ? (
-        <p className="ap-state ap-muted" role="status">Checking your session…</p>
+        <LoadingRegion what="your session">
+          <SkeletonPanel rows={3} />
+        </LoadingRegion>
       ) : !admin || denied ? (
         <>
           <Banner tone="info">
@@ -116,7 +119,16 @@ export function SettingsPage() {
           <EmptyState title="Settings are locked">Sign in as care team to see the voice, limits and outbound calling configuration.</EmptyState>
         </>
       ) : (
-        <QueryState query={settings} what="settings">
+        <QueryState
+          query={settings}
+          what="settings"
+          skeleton={
+            <div className="ap-skel">
+              <SkeletonPanel rows={3} />
+              <SkeletonPanel rows={3} />
+            </div>
+          }
+        >
           {(data) => <Config settings={data} />}
         </QueryState>
       )}

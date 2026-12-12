@@ -13,6 +13,12 @@ interface SearchBoxProps {
   people: PersonListItem[];
   calls: CallSummary[];
   pages: SearchPage[];
+  /** Fill the parent's width instead of the 340px top-bar size, and open the results across it. */
+  fullWidth?: boolean;
+  /** Focus the input on mount. */
+  autoFocus?: boolean;
+  /** Called after a result is chosen or Escape is pressed, so a host panel can close. */
+  onDone?: () => void;
 }
 
 type Group = 'People' | 'Calls' | 'Pages';
@@ -78,7 +84,7 @@ export function SearchBox(props: SearchBoxProps) {
   const listId = `${id}-list`;
 
   const needle = query.trim().toLowerCase();
-  const { people, calls, pages } = props;
+  const { people, calls, pages, fullWidth = false, autoFocus = false, onDone } = props;
   const rows = useMemo(() => {
     const all = buildResults({ people, calls, pages });
     const limit = needle === '' ? 3 : 6;
@@ -86,6 +92,10 @@ export function SearchBox(props: SearchBoxProps) {
       all.filter((row) => row.group === group && (needle === '' || `${row.title} ${row.sub}`.toLowerCase().includes(needle))).slice(0, limit),
     );
   }, [people, calls, pages, needle]);
+
+  useEffect(() => {
+    if (autoFocus) input.current?.focus();
+  }, [autoFocus]);
 
   useEffect(() => {
     setActive(0);
@@ -118,12 +128,14 @@ export function SearchBox(props: SearchBoxProps) {
     setQuery('');
     input.current?.blur();
     void navigate(row.to);
+    onDone?.();
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key === 'Escape') {
       setOpen(false);
       input.current?.blur();
+      onDone?.();
     } else if (event.key === 'ArrowDown') {
       event.preventDefault();
       setOpen(true);
@@ -146,7 +158,7 @@ export function SearchBox(props: SearchBoxProps) {
   const showList = open && rows.length > 0;
 
   return (
-    <div ref={root} className="relative w-[340px] max-w-full">
+    <div ref={root} className={`relative max-w-full ${fullWidth ? 'w-full' : 'w-[340px]'}`}>
       <label className="flex h-9 items-center gap-2 rounded-full border border-line bg-white pl-3.5 pr-2 text-muted focus-within:border-ink">
         <Icon name="search" size={16} />
         <span className="sr-only">Search people, calls and pages</span>
@@ -169,7 +181,9 @@ export function SearchBox(props: SearchBoxProps) {
         <kbd aria-hidden="true" className="rounded-md border border-line px-1.5 text-[11px] leading-[18px] text-muted">/</kbd>
       </label>
       {(showList || showEmpty) && (
-        <div className="absolute right-0 top-11 z-50 max-h-[420px] w-[380px] max-w-[90vw] overflow-y-auto rounded-[18px] border border-line bg-white p-2 shadow-[0_18px_48px_rgba(43,36,32,0.14)]">
+        <div
+          className={`absolute top-11 z-50 max-h-[420px] overflow-y-auto rounded-[18px] border border-line bg-white p-2 shadow-[0_18px_48px_rgba(43,36,32,0.14)] ${fullWidth ? 'inset-x-0' : 'right-0 w-[380px] max-w-[90vw]'}`}
+        >
           {showEmpty ? (
             <p role="status" className="m-0 px-3 py-[18px] text-sm text-muted">
               No matches for "{query.trim()}". Try a first name or a page.

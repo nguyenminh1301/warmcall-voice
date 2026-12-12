@@ -53,6 +53,7 @@ All notable changes to this project are documented here.
 - The public site navigation narrows and turns dark with a fixed 0.6 s transition as soon as the page scrolls 24 px, instead of following the scroll position, so the change is visible at any scroll speed.
 - Redesigned public site: a rotating photo hero, a pinned phone showcase, short video reels, a slide-out menu, and a footer card that rises over a pinned photo; the page has Open Graph, JSON-LD and robots.txt.
 - Redesigned browser call: a card that always shows who is on the line (Wren, a transfer in progress, or the coordinator), live captions, quick prompts and a large End call button, without the site navigation around it.
+- Care app on phones and wide screens: content is centred, the sidebar collapses smoothly to an icon rail on desktop and opens as a sheet on phones, the account menu offers Settings, Back to website and Sign in/out, pages show skeletons while loading, and tables become stacked cards on phones.
 - Redesigned care app shell: one sidebar with a Transfers entry, a top bar with a "Transfer waiting" pill, search across people, calls and pages, and coordinator wording instead of model names and timings on Today, Call history and Call summary; Model health is now called Call quality.
 - The web app loads Tailwind CSS v4 utilities with WarmCall brand tokens, self-hosts DM Sans, and ships the lowercase `warmcall` wordmark, new hero, footer and card photos, short video reels and an Open Graph image for the redesigned site.
 

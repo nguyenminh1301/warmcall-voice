@@ -2,6 +2,7 @@ import { useApi } from '../../api/client';
 import type { HourlyTtft, ModelsResponse, OverviewResponse, ProviderSnapshot, RecentLlmRequest } from '@shared/api-types';
 import { Banner, EmptyState, StatCard, StatusPill, Table, type TableColumn } from '../../components';
 import { PageHeader, Panel, QueryState } from '../../components/app';
+import { SkeletonPanel, SkeletonStats } from '../../components/app/QueryState';
 import { formatMs, formatTime, formatUsd, pauseReasonLabel } from './shared/format';
 
 const SLOW_MS = 1000;
@@ -46,6 +47,7 @@ function HourlyChart({ bars }: { bars: HourBar[] }) {
   const limitY = top + (height - top - bottom) * (1 - SLOW_MS / max);
   return (
     <figure style={{ margin: 0 }}>
+      <div className="ap-chart-scroll">
       <svg viewBox={`0 0 ${String(width)} ${String(height)}`} width="100%" role="img" aria-label={`Median first word by hour: ${summary}`}>
         <line x1={0} x2={width} y1={limitY} y2={limitY} stroke="var(--line-strong)" strokeDasharray="4 4" />
         <text x={width - 2} y={limitY - 4} textAnchor="end" fontSize={11} fill="var(--ink-faint)">1 s</text>
@@ -60,6 +62,7 @@ function HourlyChart({ bars }: { bars: HourBar[] }) {
           );
         })}
       </svg>
+      </div>
       <figcaption className="ap-small">Median time from the caller stopping to Wren's first word, by hour. Orange bars are above 1 s.</figcaption>
     </figure>
   );
@@ -186,7 +189,17 @@ export function ModelsPage() {
       {pausedReason !== null && pausedReason !== 'outbound_disabled' && (
         <Banner tone="warning">Outbound calls are paused. {pauseReasonLabel(pausedReason)}. Inbound calls still work.</Banner>
       )}
-      <QueryState query={query} what="model health">
+      <QueryState
+        query={query}
+        what="model health"
+        skeleton={
+          <div className="ap-skel">
+            <SkeletonStats count={4} />
+            <SkeletonPanel rows={4} />
+            <SkeletonPanel rows={4} />
+          </div>
+        }
+      >
         {(data) => <Health data={data} />}
       </QueryState>
     </>

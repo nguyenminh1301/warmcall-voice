@@ -4,6 +4,7 @@ import { useApi } from '../../api/client';
 import type { CallSummary } from '@shared/api-types';
 import { EmptyState, FilterChip, Icon, StatCard, StatusPill, Table, type TableColumn } from '../../components';
 import { PageHeader, Panel, PersonCell, QueryState } from '../../components/app';
+import { ListSkeleton } from '../../components/app/QueryState';
 import { callStatusLabel, directionLabel, formatDate, formatDuration, formatTime, photoFor, wellbeingLabel } from './shared/format';
 
 const STATUS_FILTERS = [
@@ -43,6 +44,7 @@ function CallsTable({ calls }: { calls: CallSummary[] }) {
     {
       key: 'who',
       header: 'Who',
+      primary: true,
       render: (call) => (
         <PersonCell
           name={call.personName}
@@ -74,7 +76,7 @@ function CallsTable({ calls }: { calls: CallSummary[] }) {
         <StatCard label="Handed to a person" value={handedOver} caption="Calls transferred to a coordinator" />
         <StatCard label="Average length" value={formatDuration(average)} caption="Minutes and seconds, connected calls" />
       </section>
-      <div className="ap-filters">
+      <div className="ap-toolbar">
         <label className="ap-search" style={{ marginLeft: 0 }}>
           <Icon name="search" size={16} />
           <span className="sr-only">Search calls</span>
@@ -121,7 +123,7 @@ export function CallsPage() {
           </FilterChip>
         ))}
       </div>
-      <QueryState query={query} what="calls">
+      <QueryState query={query} what="calls" skeleton={<ListSkeleton filters={5} />}>
         {(calls) =>
           calls.length === 0 ? (
             <EmptyState title="No calls yet">Calls appear here as soon as Wren makes or takes one.</EmptyState>

@@ -4,6 +4,7 @@ import { useApi, useEventStream } from '../../api/client';
 import type { AlertItem, CallSummary, OverviewResponse } from '@shared/api-types';
 import { EmptyState, FilterChip, LiveIndicator, StatCard, StatusPill, Table, type TableColumn } from '../../components';
 import { AdminNote, CallNowButton, PageHeader, Panel, PersonCell, QueryState } from '../../components/app';
+import { TodaySkeleton } from '../../components/app/QueryState';
 import { alertLabel, callStatusLabel, formatDuration, formatLongDate, formatTime, needsAPerson, percent, photoFor, scheduleReason, wellbeingLabel } from './shared/format';
 import { useAdmin } from './shared/useAdmin';
 
@@ -109,6 +110,7 @@ function Overview({ data, admin, reload }: { data: OverviewResponse; admin: bool
     {
       key: 'who',
       header: 'Resident',
+      primary: true,
       render: (call) => (
         <PersonCell
           name={call.personName}
@@ -232,7 +234,7 @@ export function TodayPage() {
     if (event.event === 'call.started' || event.event === 'call.ended' || event.event === 'alert.created') reload();
   });
   return (
-    <QueryState query={query} what="today's overview">
+    <QueryState query={query} what="today's overview" skeleton={<TodaySkeleton />}>
       {(data) => <Overview data={data} admin={admin} reload={reload} />}
     </QueryState>
   );

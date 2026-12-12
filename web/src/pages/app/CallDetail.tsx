@@ -3,6 +3,7 @@ import { ApiError, useApi } from '../../api/client';
 import type { CallDetailResponse, ToolItem, TurnItem } from '@shared/api-types';
 import { Avatar, Banner, EmptyState, LatencyBar, StatusPill, ToolEvent, TranscriptTurn } from '../../components';
 import { PageHeader, Panel, QueryState } from '../../components/app';
+import { DetailSkeleton } from '../../components/app/QueryState';
 import { HandoffChip } from '../../components/live';
 import { describeTool } from '../live/format';
 import { reasonCodeInfo } from '../live/handoff';
@@ -187,7 +188,7 @@ export function CallDetailPage() {
     );
   }
   return (
-    <QueryState query={query} what="this call">
+    <QueryState query={query} what="this call" skeleton={<DetailSkeleton />}>
       {(data) => <Detail data={data} />}
     </QueryState>
   );

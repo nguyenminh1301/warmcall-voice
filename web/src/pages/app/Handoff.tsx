@@ -5,6 +5,7 @@ import type { AdminSessionResponse, CallDetailResponse, HandoffRingingEvent, Han
 import { apiSend, useApi, useEventStream } from '../../api/client';
 import { Banner, Button, Card, EmptyState, Icon, StatusPill, buttonClass } from '../../components';
 import { HandoffBriefing, HandoffChip } from '../../components/live';
+import { LoadingRegion, SkeletonPanel } from '../../components/app/QueryState';
 import { formatClock } from '../live/format';
 import { useElapsedSeconds } from '../live/hooks';
 import { describeCallError } from '../live/messages';
@@ -255,7 +256,11 @@ export function HandoffPage() {
   return (
     <>
       <h1 className="app-page-title">Transfers</h1>
-      {loading && data === undefined && <p style={{ color: 'var(--ink-muted)' }}>Checking your sign-in…</p>}
+      {loading && data === undefined && (
+        <LoadingRegion what="your sign-in">
+          <SkeletonPanel rows={2} />
+        </LoadingRegion>
+      )}
       {error !== undefined && data === undefined && <Banner tone="danger">Your sign-in could not be checked. {error.message}</Banner>}
       {data !== undefined && !data.admin && (
         <Card>
