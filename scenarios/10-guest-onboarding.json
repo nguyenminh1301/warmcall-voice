@@ -1,0 +1,29 @@
+{
+  "name": "10-guest-onboarding",
+  "description": "An unknown phone caller becomes a guest, gives a first name, and agrees to a callback in two minutes.",
+  "from": "+14155550123",
+  "direction": "inbound",
+  "turns": [
+    {
+      "say": "Hi, I'm Sam."
+    },
+    {
+      "say": "Pretty good. I'm looking forward to the weekend hike.",
+      "expect": {
+        "tools": [
+          "save_guest_details"
+        ],
+        "maxWords": 30
+      }
+    },
+    {
+      "say": "Sure, call me back in two minutes.",
+      "expect": {
+        "tools": [
+          "schedule_guest_callback"
+        ],
+        "maxWords": 30
+      }
+    }
+  ]
+}

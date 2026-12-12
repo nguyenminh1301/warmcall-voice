@@ -1,0 +1,96 @@
+.handoff-stage {
+  position: relative;
+  min-height: 560px;
+  border-radius: 20px;
+  background: var(--surface-muted);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+
+.handoff-dialog {
+  position: relative;
+  width: 100%;
+  max-width: 480px;
+}
+
+.handoff-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.handoff-row h2 {
+  margin: 0;
+  font-size: 22px;
+  line-height: 28px;
+  font-weight: 400;
+}
+
+.handoff-sub {
+  margin: 2px 0 0;
+  font-size: 13px;
+  color: var(--ink-muted);
+}
+
+.handoff-reason {
+  background: var(--surface-subtle);
+  border-radius: 14px;
+  padding: 14px 16px;
+  font-size: 14px;
+  line-height: 22px;
+}
+
+.handoff-reason p {
+  margin: 0;
+}
+
+.handoff-label {
+  margin: 0 0 6px;
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+
+.handoff-actions {
+  display: flex;
+  gap: 10px;
+}
+
+.handoff-actions .wc-btn {
+  flex: 1;
+  justify-content: center;
+}
+
+.handoff-foot {
+  margin: 0;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--ink-muted);
+}
+
+.handoff-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.handoff-top .handoff-side {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+
+.handoff-duty {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.handoff-dialog-wide {
+  max-width: 560px;
+  max-height: 100%;
+  overflow-y: auto;
+}

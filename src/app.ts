@@ -1,0 +1,122 @@
+import { resolve } from 'node:path';
+import formbody from '@fastify/formbody';
+import websocket from '@fastify/websocket';
+import Fastify, { type FastifyInstance } from 'fastify';
+import { SpendGuard, type OutboundGate } from './calls/spend-guard.js';
+import { AdminAuth } from './api/admin-auth.js';
+import { GuestSessions } from './api/guest-sessions.js';
+import { loadConfig, type Config } from './config.js';
+import { insertLlmUsage } from './db/calls.js';
+import { openDatabase, type Database } from './db/database.js';
+import { seedIfEmpty } from './db/seed.js';
+import { EventBus } from './events/bus.js';
+import { installEventBus } from './events/publish.js';
+import { ProviderHealth } from './llm/router/health.js';
+import { buildRegistry } from './llm/router/registry.js';
+import { LlmRouter, type ReplyRouter } from './llm/router/router.js';
+import { registerRelayRoute } from './relay/route.js';
+import { registerCallPageRoute } from './routes/call-page.js';
+import { registerCallStatusRoute } from './routes/call-status.js';
+import { registerCallbackRequestRoute } from './routes/callback-request.js';
+import { registerAdminSessionRoutes } from './routes/api-admin.js';
+import { registerDashboardRoutes } from './routes/api-dashboard.js';
+import { registerEventsRoute } from './routes/api-events.js';
+import { registerPeopleDetailRoutes } from './routes/api-people.js';
+import { registerPeopleRoutes } from './routes/people.js';
+import { registerTwimlRoutes } from './routes/twiml.js';
+import { registerGuestVoiceTokenRoute, registerVoiceTokenRoute } from './routes/voice-token.js';
+import { registerWebApp } from './routes/web.js';
+
+export interface BuildAppOptions {
+  logger?: boolean;
+  config?: Config;
+  db?: Database;
+  router?: ReplyRouter;
+  /** Outbound spend guard; defaults to one built from the config. */
+  guard?: OutboundGate;
+}
+
+/**
+ * Builds the HTTP application without listening, so tests can drive it with
+ * `app.inject` and the entry point decides where to bind.
+ */
+export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
+  const config = options.config ?? loadConfig(process.env);
+  const app = Fastify({
+    logger: options.logger ?? false,
+    // ngrok and Render sit one proxy hop in front of the app; trusting exactly one hop
+    // gives per-IP limits the caller's address without trusting client-supplied headers.
+    trustProxy: (_address: string, hop: number) => hop < 1,
+  });
+
+  // Twilio webhooks are form-encoded.
+  void app.register(formbody);
+
+  void app.register(websocket);
+
+  app.get('/health', () => ({ status: 'ok' }));
+
+  let db = options.db;
+  if (db === undefined) {
+    db = openDatabase(':memory:');
+    seedIfEmpty(db, { now: new Date() });
+  }
+  const database = db;
+
+  const bus = new EventBus();
+  installEventBus(database, bus);
+  const auth = new AdminAuth(config);
+  const guestSessions = new GuestSessions();
+  const guard = options.guard ?? new SpendGuard({ config, log: app.log });
+
+  registerTwimlRoutes(app, config, database, guestSessions);
+  registerVoiceTokenRoute(app, config, auth);
+  registerGuestVoiceTokenRoute(app, config, { db: database, sessions: guestSessions });
+  registerCallPageRoute(app);
+  registerCallStatusRoute(app, { config, db: database });
+  registerCallbackRequestRoute(app, { config, db: database, guard });
+  registerPeopleRoutes(app, { config, db: database, auth });
+  const router =
+    options.router ??
+    new LlmRouter({
+      entries: buildRegistry(config),
+      health: new ProviderHealth({
+        now: Date.now,
+        windowSize: config.LLM_TTFT_WINDOW,
+        defaultCooldownMs: config.LLM_COOLDOWN_DEFAULT_S * 1000,
+        geminiReserve: config.GEMINI_DAILY_RESERVE,
+        dailySpendCapUsd: config.DEEPSEEK_DAILY_SPEND_CAP_USD,
+      }),
+      hedgeMs: config.LLM_HEDGE_MS,
+      now: Date.now,
+      onMetric: (metric) => {
+        insertLlmUsage(database, {
+          ...metric,
+          callId: metric.callId === undefined ? null : Number(metric.callId),
+        });
+      },
+      log: (event, data) => app.log.info({ event, ...data }, event),
+    });
+  registerAdminSessionRoutes(app, auth);
+  registerPeopleDetailRoutes(app, { config, db: database, auth, guard });
+  registerEventsRoute(app, { bus, auth });
+  registerDashboardRoutes(app, {
+    config,
+    guard,
+    db: database,
+    auth,
+    ...('snapshot' in router && typeof router.snapshot === 'function'
+      ? { providers: () => (router as LlmRouter).snapshot() }
+      : {}),
+  });
+  // Registered inside a plugin so the WebSocket plugin is loaded before the route is added.
+  void app.register((instance) => {
+    registerRelayRoute(instance, { config, db: database, router });
+    return Promise.resolve();
+  });
+
+  // The web app comes last so API and webhook routes always win; dist/web sits next to dist/server.js.
+  registerWebApp(app, { distDir: resolve(import.meta.dirname, '..', 'dist', 'web') });
+
+  return app;
+}

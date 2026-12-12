@@ -1,0 +1,18 @@
+{
+  "name": "01-margaret-checkin",
+  "description": "Outbound check-in with Margaret: after she agrees to talk, the agent follows up on her knee from the previous call.",
+  "person": "Margaret",
+  "direction": "outbound",
+  "purpose": "checkin",
+  "turns": [
+    {
+      "say": "Hi Wren, yes now is fine.",
+      "expect": {
+        "spokenMatches": [
+          "knee"
+        ],
+        "maxWords": 30
+      }
+    }
+  ]
+}

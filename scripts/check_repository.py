@@ -9,7 +9,7 @@ WORKSPACE_FOLDERS = ("plans", "progress", "reports", "scripts", "tmp")
 REQUIRED = [
     "README.md", "LICENSE", "CHANGELOG.md", "AGENTS.md", "CLAUDE.md", ".gitignore", ".env.example",
     "docs/DESIGN.md", "docs/MASTER_PLAN.md",
-    ".github/git-policy.json", ".github/pull_request_template.md", ".github/workflows/pr-lint.yml",
+    ".github/git-policy.json", ".github/pull_request_template.md", ".github/workflows/pr-lint.yml", ".github/workflows/ci.yml", "package.json",
     ".workspace/README.md", ".workspace/.gitignore",
     *[f".workspace/{folder}/.gitkeep" for folder in WORKSPACE_FOLDERS],
 ]

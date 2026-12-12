@@ -20,3 +20,6 @@ data/
 .DS_Store
 Thumbs.db
 .worktrees/
+
+# Local Graphify index output (machine-specific paths and caches)
+graphify-out/

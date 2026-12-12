@@ -1,0 +1,30 @@
+{
+  "name": "04-verify-then-memory",
+  "description": "An inbound caller verifies with the right birth year and can then hear what the agent remembers about her knee.",
+  "person": "Margaret",
+  "direction": "inbound",
+  "purpose": "inbound",
+  "turns": [
+    {
+      "say": "Hi, it's Margaret."
+    },
+    {
+      "say": "I was born in 1945.",
+      "expect": {
+        "tools": [
+          "verify_identity"
+        ],
+        "maxWords": 30
+      }
+    },
+    {
+      "say": "How did my knee seem last time?",
+      "expect": {
+        "spokenMatches": [
+          "knee"
+        ],
+        "maxWords": 30
+      }
+    }
+  ]
+}

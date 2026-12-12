@@ -1,0 +1,492 @@
+import type { ModelMessage, ToolSet } from 'ai';
+import { CANNED } from '../agent/canned.js';
+import type { CallContext, HandoffReasonCode } from '../agent/call-context.js';
+import { CRISIS_SCRIPTS, detectCrisis, type CrisisKind } from '../agent/crisis.js';
+import type { ReplyRouter } from '../llm/router/router.js';
+import type { RouterEvent, TaskClass } from '../llm/router/types.js';
+export { BRIDGE_LINE } from './bridge-line.js';
+import { parseIncoming, type OutgoingMessage } from './protocol.js';
+
+/** Starts a timer and returns a function that cancels it. */
+export type SetTimer = (run: () => void, ms: number) => () => void;
+
+const defaultSetTimer: SetTimer = (run, ms) => {
+  const handle = setTimeout(run, ms);
+  return () => clearTimeout(handle);
+};
+
+/**
+ * How long a spoken line needs before the call may be ended. The relay does not
+ * document whether `end` waits for queued speech, so the server waits itself:
+ * roughly 65 ms per character plus a short margin, at most 15 seconds.
+ */
+export function speechDelayMs(text: string): number {
+  return Math.min(15000, 600 + 65 * text.length);
+}
+
+export type TurnMetric = {
+  promptAt: number;
+  firstTokenAt?: number;
+  lastTokenAt?: number;
+  interrupted: boolean;
+  failed: boolean;
+  provider?: string;
+  hedged: boolean;
+};
+
+/** One spoken or heard turn, emitted once it is complete, for persistence. */
+export interface TurnRecord {
+  idx: number;
+  role: 'user' | 'assistant';
+  text: string;
+  spokenText?: string;
+  interrupted: boolean;
+  provider?: string;
+  model?: string;
+  ttftMs?: number;
+  totalMs?: number;
+  hedged: boolean;
+  fallback: boolean;
+  /** True when the reply ended with a router failure and a canned line was spoken. */
+  failed?: boolean;
+}
+
+export interface RelaySessionOptions {
+  send: (message: OutgoingMessage) => void;
+  router: ReplyRouter;
+  ctx: CallContext;
+  /** 'conversation' for real calls, 'dev' for the text fake. */
+  taskClass: TaskClass;
+  /** Router stickiness key, `String(ctx.callId)`. */
+  callKey: string;
+  /** Called before every request, because verification can change the instructions. */
+  buildInstructions: () => string;
+  tools: ToolSet;
+  now?: () => number;
+  log?: (event: string, data?: Record<string, unknown>) => void;
+  onTurn?: (turn: TurnRecord) => void;
+  onCrisis?: (kind: CrisisKind, utterance: string) => void;
+  /** Called once when the call is closed after two consecutive failed replies. */
+  onAgentFailure?: () => void;
+  /** Delay before `end` is sent after the given spoken text; defaults to `speechDelayMs`. */
+  endDelayMs?: (spokenText: string) => number;
+  /** Timer used for the delayed `end`; replaced in tests. */
+  setTimer?: SetTimer;
+}
+
+const FAREWELL = /\b(good-?bye|bye(?:-bye)?|talk (?:to you )?(?:soon|later|tomorrow))\b/i;
+const GOODBYE = { type: 'end', reason: 'mutual goodbye' } as const;
+
+/**
+ * True when the caller said goodbye and the agent's reply said goodbye too. The
+ * model is asked to call `end_call` then, but sometimes only speaks the farewell;
+ * ending here keeps the line from staying open in silence.
+ */
+export function isMutualGoodbye(userText: string, replyText: string): boolean {
+  return FAREWELL.test(userText) && FAREWELL.test(replyText);
+}
+
+/** Punctuation ending a clause, with the whitespace that follows it. */
+const CLAUSE_BOUNDARY = /[,.;:?!]\s+/g;
+/** Buffered router text is sent at the latest once it reaches this many characters. */
+const MAX_BUFFERED_CHARS = 60;
+
+/** Tools that finish the call; the model must not speak after calling them. */
+const STOP_AFTER_TOOLS = ['transfer_to_human', 'end_call'];
+
+/** State of the reply currently being streamed. */
+interface ActiveReply {
+  controller: AbortController;
+  metric: TurnMetric;
+  /** Everything sent to the caller so far; buffered text is not included. */
+  spoken: string;
+  /** Router text waiting for a clause boundary before it is sent. */
+  pending: string;
+  model?: string;
+  continued: boolean;
+}
+
+/** Per-call conversation state: history, streaming of replies and interruption handling. */
+export class RelaySession {
+  private readonly opts: RelaySessionOptions;
+  private readonly now: () => number;
+  private readonly log: (event: string, data?: Record<string, unknown>) => void;
+  private readonly messages: ModelMessage[] = [];
+  private readonly metrics: TurnMetric[] = [];
+  private active: ActiveReply | undefined;
+  private sid: string | undefined;
+  private nextIdx = 0;
+  private consecutiveFailures = 0;
+  private lastUserText = '';
+  private ended = false;
+  private cancelEnd: (() => void) | undefined;
+
+  constructor(options: RelaySessionOptions) {
+    this.opts = options;
+    this.now = options.now ?? Date.now;
+    this.log = options.log ?? (() => undefined);
+  }
+
+  get history(): readonly ModelMessage[] {
+    return this.messages;
+  }
+
+  get turns(): readonly TurnMetric[] {
+    return this.metrics;
+  }
+
+  get callSid(): string | undefined {
+    return this.sid;
+  }
+
+  /** Handles one raw frame; resolves when the work it started (including a reply stream) is done. */
+  async handle(raw: string): Promise<void> {
+    const message = parseIncoming(raw);
+    if (!message) {
+      this.log('relay.invalid_message', { length: raw.length });
+      return;
+    }
+    switch (message.type) {
+      case 'setup':
+        // The route reads the setup parameters; the session only remembers the call SID for logs.
+        this.sid = message.callSid;
+        return;
+      case 'prompt':
+        if (!message.last) return;
+        await this.respond(message.voicePrompt, true);
+        return;
+      case 'interrupt':
+        this.interrupt(message.utteranceUntilInterrupt);
+        return;
+      case 'dtmf':
+        this.log('relay.dtmf', { digit: message.digit });
+        await this.respond(`(Caller pressed ${message.digit})`, false);
+        return;
+      case 'error':
+        this.log('relay.error', { description: message.description });
+        return;
+    }
+  }
+
+  /** Aborts any in-flight reply; call when the socket closes. */
+  close(): void {
+    this.abortActive();
+    this.cancelEnd?.();
+    this.cancelEnd = undefined;
+  }
+
+  /**
+   * Ends the call because the time limit was reached: stops any running reply,
+   * says the closing line and ends once it has been spoken. Does nothing when
+   * the call is already ending.
+   */
+  timeUp(): void {
+    if (this.ended) return;
+    this.abortActive();
+    const line = CANNED.timeUp;
+    this.speak(line);
+    this.messages.push({ role: 'assistant', content: line });
+    this.emit({ role: 'assistant', text: line, interrupted: false, hedged: false, fallback: false });
+    this.endAfterSpeech(line);
+  }
+
+  private emit(turn: Omit<TurnRecord, 'idx'>): void {
+    const record: TurnRecord = { idx: this.nextIdx++, ...turn };
+    this.opts.onTurn?.(record);
+  }
+
+  /** Stops the active reply and records what was streamed of it. */
+  private abortActive(heard?: string): ActiveReply | undefined {
+    const reply = this.active;
+    if (!reply) return undefined;
+    reply.metric.interrupted = true;
+    reply.controller.abort();
+    this.active = undefined;
+    if (reply.spoken !== '') {
+      this.emit({
+        role: 'assistant',
+        text: reply.spoken,
+        ...(heard === undefined ? {} : { spokenText: heard }),
+        interrupted: true,
+        provider: reply.metric.provider,
+        model: reply.model,
+        ...this.timings(reply.metric),
+        hedged: reply.metric.hedged,
+        fallback: reply.continued,
+      });
+    }
+    return reply;
+  }
+
+  private timings(metric: TurnMetric): { ttftMs?: number; totalMs?: number } {
+    return {
+      ...(metric.firstTokenAt === undefined ? {} : { ttftMs: metric.firstTokenAt - metric.promptAt }),
+      ...(metric.lastTokenAt === undefined ? {} : { totalMs: metric.lastTokenAt - metric.promptAt }),
+    };
+  }
+
+  private interrupt(heard: string): void {
+    if (this.active) {
+      // The stream is still running: stop it and keep only what was spoken.
+      this.abortActive(heard);
+      if (heard !== '') this.messages.push({ role: 'assistant', content: heard });
+      return;
+    }
+    // The reply already finished streaming; the caller heard only part of it.
+    const index = this.messages.length - 1;
+    const last = this.messages[index];
+    if (last?.role === 'assistant') {
+      if (typeof last.content === 'string') {
+        if (heard === '') this.messages.pop();
+        else last.content = heard;
+      } else {
+        const kept = last.content.filter((part) => part.type !== 'text');
+        const content = heard === '' ? kept : [...kept, { type: 'text' as const, text: heard }];
+        if (content.length === 0) this.messages.pop();
+        else last.content = content;
+      }
+    }
+    const metric = this.metrics[this.metrics.length - 1];
+    if (metric) metric.interrupted = true;
+  }
+
+  private speak(text: string): void {
+    this.opts.send({ type: 'text', token: text, last: false });
+    this.opts.send({ type: 'text', token: '', last: true });
+  }
+
+  private async respond(userText: string, detectCrises: boolean): Promise<void> {
+    if (this.ended) return;
+    this.abortActive();
+    this.messages.push({ role: 'user', content: userText });
+    this.emit({ role: 'user', text: userText, interrupted: false, hedged: false, fallback: false });
+
+    const kind = detectCrises ? detectCrisis(userText) : null;
+    if (kind !== null) {
+      this.handleCrisis(kind, userText);
+      return;
+    }
+    this.lastUserText = userText;
+    await this.reply();
+  }
+
+  private handleCrisis(kind: CrisisKind, utterance: string): void {
+    const script = CRISIS_SCRIPTS[kind];
+    this.speak(script);
+    this.messages.push({ role: 'assistant', content: script });
+    this.emit({ role: 'assistant', text: script, interrupted: false, hedged: false, fallback: false });
+    this.opts.onCrisis?.(kind, utterance);
+    this.endAfterSpeech(script, { reason: `crisis:${kind}`, reasonCode: 'safety', summary: utterance });
+  }
+
+  /** Stops handling the call now and sends `end` once `spokenText` has been spoken. */
+  private endAfterSpeech(spokenText: string, handoff?: { reason: string; reasonCode: HandoffReasonCode; summary: string }): void {
+    this.ended = true;
+    const send = (): void => {
+      this.cancelEnd = undefined;
+      this.opts.send(
+        handoff === undefined
+          ? { type: 'end' }
+          : { type: 'end', handoffData: JSON.stringify(handoff) },
+      );
+    };
+    const delay = (this.opts.endDelayMs ?? speechDelayMs)(spokenText);
+    if (delay <= 0) {
+      send();
+      return;
+    }
+    this.cancelEnd = (this.opts.setTimer ?? defaultSetTimer)(send, delay);
+  }
+
+  private async reply(): Promise<void> {
+    const metric: TurnMetric = {
+      promptAt: this.now(),
+      interrupted: false,
+      failed: false,
+      hedged: false,
+    };
+    this.metrics.push(metric);
+    const reply: ActiveReply = {
+      controller: new AbortController(),
+      metric,
+      spoken: '',
+      pending: '',
+      continued: false,
+    };
+    this.active = reply;
+    const { signal } = reply.controller;
+    let responseMessages: ModelMessage[] | undefined;
+
+    // Resolves when the reply is aborted, so a router that ignores the signal cannot block us.
+    const aborted = new Promise<'aborted'>((resolve) => {
+      signal.addEventListener('abort', () => resolve('aborted'), { once: true });
+    });
+
+    const events = this.opts.router.stream({
+      callId: this.opts.callKey,
+      taskClass: this.opts.taskClass,
+      instructions: this.opts.buildInstructions(),
+      // A copy, so later pushes cannot change what the router received.
+      messages: [...this.messages],
+      tools: this.opts.tools,
+      stopAfterTools: STOP_AFTER_TOOLS,
+      signal,
+    });
+    const iterator = events[Symbol.asyncIterator]();
+
+    try {
+      for (;;) {
+        const step = await Promise.race([iterator.next(), aborted]);
+        if (step === 'aborted' || signal.aborted) {
+          void Promise.resolve(iterator.return?.()).catch(() => undefined);
+          return;
+        }
+        if (step.done) break;
+        this.onRouterEvent(reply, step.value, (messages) => {
+          responseMessages = messages;
+        });
+      }
+    } catch (error) {
+      if (signal.aborted) return;
+      this.active = undefined;
+      this.flushPending(reply);
+      metric.failed = true;
+      this.log('relay.stream_failed', {
+        message: error instanceof Error ? error.message : String(error),
+      });
+      this.onFailure(reply);
+      return;
+    }
+
+    this.active = undefined;
+    this.consecutiveFailures = 0;
+    this.flushPending(reply);
+    this.opts.send({ type: 'text', token: '', last: true });
+    if (responseMessages !== undefined) {
+      this.messages.push(...responseMessages);
+    } else if (reply.spoken !== '') {
+      this.messages.push({ role: 'assistant', content: reply.spoken });
+    }
+    this.emit({
+      role: 'assistant',
+      text: reply.spoken,
+      interrupted: false,
+      provider: metric.provider,
+      model: reply.model,
+      ...this.timings(metric),
+      hedged: metric.hedged,
+      fallback: reply.continued,
+    });
+    this.applyPendingAction(reply);
+  }
+
+  private onRouterEvent(
+    reply: ActiveReply,
+    event: RouterEvent,
+    setResponse: (messages: ModelMessage[]) => void,
+  ): void {
+    switch (event.type) {
+      case 'meta':
+        reply.metric.provider = event.provider;
+        reply.metric.hedged = event.hedged;
+        reply.model = event.model;
+        reply.continued = event.continued;
+        return;
+      case 'text': {
+        if (event.text === '') return;
+        const at = this.now();
+        reply.metric.firstTokenAt ??= at;
+        reply.metric.lastTokenAt = at;
+        reply.pending += event.text;
+        this.sendCompleteClauses(reply);
+        return;
+      }
+      case 'response':
+        setResponse(event.messages);
+        return;
+    }
+  }
+
+  /** Sends buffered text up to the last clause boundary, or all of it once it is long enough. */
+  private sendCompleteClauses(reply: ActiveReply): void {
+    let end = 0;
+    for (const match of reply.pending.matchAll(CLAUSE_BOUNDARY)) {
+      end = match.index + match[0].length;
+    }
+    if (end === 0 && reply.pending.length >= MAX_BUFFERED_CHARS) {
+      end = reply.pending.length;
+    }
+    if (end === 0) return;
+    this.sendText(reply, reply.pending.slice(0, end));
+    reply.pending = reply.pending.slice(end);
+    if (reply.pending.length >= MAX_BUFFERED_CHARS) {
+      this.flushPending(reply);
+    }
+  }
+
+  private flushPending(reply: ActiveReply): void {
+    if (reply.pending === '') return;
+    this.sendText(reply, reply.pending);
+    reply.pending = '';
+  }
+
+  private sendText(reply: ActiveReply, text: string): void {
+    reply.spoken += text;
+    this.opts.send({ type: 'text', token: text, last: false });
+  }
+
+  private onFailure(reply: ActiveReply): void {
+    this.consecutiveFailures += 1;
+    const partial = reply.spoken;
+    if (this.consecutiveFailures === 1) {
+      const line = partial === '' ? CANNED.retry : CANNED.bridge;
+      this.speak(line);
+      this.messages.push({ role: 'assistant', content: partial + line });
+      this.emit({
+        role: 'assistant',
+        text: partial + line,
+        interrupted: false,
+        provider: reply.metric.provider,
+        model: reply.model,
+        hedged: reply.metric.hedged,
+        fallback: reply.continued,
+        failed: true,
+      });
+      return;
+    }
+    const line = CANNED.closeAfterFailures;
+    this.speak(line);
+    this.messages.push({ role: 'assistant', content: partial + line });
+    this.emit({
+      role: 'assistant',
+      text: partial + line,
+      interrupted: false,
+      hedged: false,
+      fallback: false,
+      failed: true,
+    });
+    this.opts.onAgentFailure?.();
+    this.endAfterSpeech(line);
+  }
+
+  private applyPendingAction(reply: ActiveReply): void {
+    const { ctx } = this.opts;
+    let spoken = reply.spoken;
+    const action = ctx.pendingAction ?? (isMutualGoodbye(this.lastUserText, spoken) ? GOODBYE : undefined);
+    if (action === undefined) return;
+    ctx.pendingAction = undefined;
+    if (spoken.trim() === '') {
+      // Generation stops after the tool call, so a silent reply would end the call in silence.
+      const line = action.type === 'handoff' ? CANNED.handoff : CANNED.goodbye;
+      this.speak(line);
+      this.messages.push({ role: 'assistant', content: line });
+      this.emit({ role: 'assistant', text: line, interrupted: false, hedged: false, fallback: false });
+      spoken = line;
+    }
+    if (action.type === 'handoff') {
+      this.endAfterSpeech(spoken, { reason: action.reason, reasonCode: action.reasonCode, summary: action.summary });
+    } else {
+      this.endAfterSpeech(spoken);
+    }
+  }
+}
