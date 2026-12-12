@@ -125,3 +125,21 @@ export function directionLabel(call: { direction: string; channel: string; perso
 export function scheduleReason(item: { reason: string; source: string }): string {
   return sentenceCase(item.reason === '' ? item.source : item.reason);
 }
+
+/** Plain-language reason why outbound calls are paused. */
+export function pauseReasonLabel(reason: string | null): string {
+  switch (reason) {
+    case null:
+      return 'Outbound calls are allowed';
+    case 'outbound_disabled':
+      return 'Outbound calls are switched off in the server configuration';
+    case 'start_balance_missing':
+      return 'The starting Twilio balance is not set, so spending cannot be measured';
+    case 'balance_unknown':
+      return 'The Twilio balance could not be read';
+    case 'budget_reached':
+      return 'The Twilio budget is nearly used up';
+    default:
+      return reason;
+  }
+}

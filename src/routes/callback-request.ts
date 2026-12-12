@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { decideGuestCallback, normalizeUsCaNumber } from '../calls/guest-policy.js';
+import type { OutboundGate } from '../calls/spend-guard.js';
 import type { Config } from '../config.js';
 import { insertScheduledCall } from '../db/calls.js';
 import type { Database } from '../db/database.js';
@@ -8,6 +9,8 @@ import { findPersonByPhone } from '../db/people.js';
 
 export interface CallbackRequestDeps {
   config: Config;
+  /** Budget guard; callbacks are refused while it is paused. */
+  guard: OutboundGate;
   db: Database;
   clock?: () => Date;
   fetch?: typeof fetch;
@@ -47,7 +50,7 @@ export function registerCallbackRequestRoute(
   app: FastifyInstance,
   deps: CallbackRequestDeps,
 ): void {
-  const { config, db } = deps;
+  const { config, db, guard } = deps;
   const clock = deps.clock ?? (() => new Date());
   const doFetch = deps.fetch ?? fetch;
   const requestsByIp = new Map<string, number[]>();
@@ -116,7 +119,7 @@ export function registerCallbackRequestRoute(
     });
     request.log.info({ phone: `***${phone.slice(-2)}` }, 'callback.requested');
 
-    if (!config.OUTBOUND_CALLS_ENABLED) {
+    if (!(await guard.outboundAllowed())) {
       return reply.code(503).send({ ok: false, reason: 'callbacks_paused' });
     }
     return { ok: true, etaSeconds: Math.max(5, config.SCHEDULER_TICK_S) };

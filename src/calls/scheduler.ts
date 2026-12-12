@@ -9,6 +9,7 @@ import {
 } from '../db/schedule.js';
 import { isCallbackNumber } from './guest-policy.js';
 import type { Dialer } from './dialer.js';
+import type { OutboundGate } from './spend-guard.js';
 
 export interface SchedulerLog {
   info(data: object, message: string): void;
@@ -18,6 +19,8 @@ export interface SchedulerLog {
 export interface SchedulerDeps {
   db: Database;
   dialer: Dialer;
+  /** Decides whether the Twilio budget still allows outbound calls. */
+  guard: OutboundGate;
   config: Config;
   now: Date;
   log: SchedulerLog;
@@ -134,6 +137,11 @@ async function dialOne(call: ScheduledCall, deps: SchedulerDeps): Promise<void> 
 /** Dials every call that is due now. Does nothing unless outbound calls are enabled. */
 export async function runSchedulerTick(deps: SchedulerDeps): Promise<void> {
   if (!deps.config.OUTBOUND_CALLS_ENABLED) return;
+  // Due calls stay pending while the budget guard has outbound dialing paused.
+  if (!(await deps.guard.outboundAllowed())) {
+    deps.log.warn({ reason: deps.guard.status().reason }, 'scheduler.paused_by_spend_guard');
+    return;
+  }
   const due = listDueScheduledCalls(deps.db, deps.now, MAX_CALLS_PER_TICK);
   for (const call of due) {
     await dialOne(call, deps);

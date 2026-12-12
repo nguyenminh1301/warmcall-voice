@@ -2,6 +2,7 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '../src/config.js';
 import { openDatabase, type Database } from '../src/db/database.js';
+import { fixedGuard } from './spend-fakes.js';
 import { registerCallbackRequestRoute } from '../src/routes/callback-request.js';
 
 const now = new Date('2026-06-10T16:00:00.000Z');
@@ -20,6 +21,7 @@ describe('POST /api/callback-request', () => {
     registerCallbackRequestRoute(app, {
       config: loadConfig(env),
       db,
+      guard: fixedGuard(env.OUTBOUND_CALLS_ENABLED === 'true'),
       clock: () => now,
       fetch: (input, init) => {
         fetchCalls.push({ url: input as string, body: init?.body as string });

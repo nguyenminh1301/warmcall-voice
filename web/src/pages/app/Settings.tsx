@@ -3,7 +3,7 @@ import { ApiError, useApi } from '../../api/client';
 import type { OverviewResponse, SettingsResponse } from '@shared/api-types';
 import { Banner, Button, EmptyState } from '../../components';
 import { PageHeader, Panel, QueryState } from '../../components/app';
-import { formatUsd, sentenceCase } from './shared/format';
+import { formatUsd, formatWhen, pauseReasonLabel, sentenceCase } from './shared/format';
 import { useAdmin } from './shared/useAdmin';
 
 function Row({ label, help, children }: { label: string; help?: string; children: React.ReactNode }) {
@@ -63,6 +63,21 @@ function Config({ settings }: { settings: SettingsResponse }) {
               <Value>{value}</Value>
             </Row>
           ))}
+        </div>
+      </Panel>
+      <Panel title="Twilio spend guard" padded>
+        <div>
+          <Row label="Status" help={pauseReasonLabel(settings.spend.reason)}>
+            <Value>{settings.spend.outboundAllowed ? 'Allowed' : 'Paused'}</Value>
+          </Row>
+          <Row label="Twilio balance"><Value>{formatUsd(settings.spend.balanceUsd)}</Value></Row>
+          <Row label="Spent so far"><Value>{formatUsd(settings.spend.spentUsd)}</Value></Row>
+          <Row label="Outbound calls stop at" help="Spend at which outbound calls pause; inbound calls keep working">
+            <Value>{formatUsd(settings.spend.stopAtSpentUsd)} spent</Value>
+          </Row>
+          <Row label="Last balance check">
+            <Value>{settings.spend.lastCheckedAt === null ? 'Not yet' : formatWhen(settings.spend.lastCheckedAt)}</Value>
+          </Row>
         </div>
       </Panel>
       <Panel title="Voice and transcription" padded>
