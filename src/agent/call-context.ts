@@ -29,6 +29,8 @@ export interface CallContext {
   guestNotes?: string[];
   /** Why a handoff found nobody, for `no_one_available` calls. */
   handoffReason?: string;
+  /** The caller's last two utterances, oldest first, kept by the session for tool guards. */
+  recentCallerTexts?: string[];
   /** Set when the time limit is close; the prompt then asks the agent to wrap up. */
   wrappingUp?: boolean;
 }

@@ -976,6 +976,57 @@ describe('RelaySession silence checks', () => {
     session.recordGreeting('Hi, this is Wren.');
     expect(timer.live()[0]?.ms).toBe(speechDelayMs('Hi, this is Wren.') + 10_000);
   });
+
+  it('waits longer for the first caller turn, then uses the regular window', async () => {
+    const timer = manualTimer();
+    const router: ReplyRouter = { stream: () => simple({} as RouteRequest), forgetCall: vi.fn() };
+    const session = new RelaySession({
+      send: () => undefined,
+      router,
+      ctx: { callId: 7, direction: 'outbound', purpose: 'checkin', verified: true, verifyFailures: 0 },
+      taskClass: 'conversation',
+      callKey: '7',
+      buildInstructions: () => 'test',
+      tools: {},
+      endDelayMs: () => 0,
+      setTimer: timer.setTimer,
+      silencePromptS: 10,
+      silenceFirstPromptS: 20,
+    });
+    session.recordGreeting('Hi, this is Wren.');
+    expect(timer.live()[0]?.ms).toBe(speechDelayMs('Hi, this is Wren.') + 20_000);
+
+    await session.handle(prompt('Hi'));
+    expect(timer.live()[0]?.ms).toBe(speechDelayMs('Hello there') + 10_000);
+  });
+
+  it('does not fire the first check before the longer wait has passed', () => {
+    vi.useFakeTimers();
+    try {
+      const sent: OutgoingMessage[] = [];
+      const router: ReplyRouter = { stream: () => simple({} as RouteRequest), forgetCall: vi.fn() };
+      const session = new RelaySession({
+        send: (message) => sent.push(message),
+        router,
+        ctx: { callId: 7, direction: 'outbound', purpose: 'checkin', verified: true, verifyFailures: 0 },
+        taskClass: 'conversation',
+        callKey: '7',
+        buildInstructions: () => 'test',
+        tools: {},
+        silencePromptS: 10,
+        silenceFirstPromptS: 20,
+      });
+      session.recordGreeting('Hi.');
+      const greetingMs = speechDelayMs('Hi.');
+      vi.advanceTimersByTime(greetingMs + 15_000);
+      expect(sent).toEqual([]);
+      vi.advanceTimersByTime(5_000);
+      expect(sent.some((m) => m.type === 'text' && m.token === CANNED.stillThere)).toBe(true);
+      session.close();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe('RelaySession hang-up and relay errors', () => {
