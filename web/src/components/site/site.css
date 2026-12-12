@@ -82,22 +82,15 @@
 }
 
 /* Navigation: once the page is scrolled a little (class sx-scrolled on <html>), the bar narrows and turns dark
-   with a fixed-length transition, so the change is visible however fast the visitor scrolls. */
+   with a fixed-length transition, so the change is visible however fast the visitor scrolls. max-width starts
+   from a real length (not "none") so the browser can interpolate it smoothly. */
 .sx-nav {
+  max-width: 1400px;
   transition:
-    max-width 0.6s cubic-bezier(0.22, 1, 0.36, 1),
-    background-color 0.45s ease,
-    color 0.45s ease,
-    border-color 0.45s ease;
-}
-
-.sx-nav .sx-lg-dark,
-.sx-nav .sx-lg-light {
-  transition: opacity 0.45s ease;
-}
-
-.sx-nav .sx-lg-light {
-  opacity: 0;
+    max-width 0.7s cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 0.5s ease,
+    color 0.5s ease,
+    border-color 0.5s ease;
 }
 
 .sx-scrolled .sx-nav {
@@ -105,14 +98,6 @@
   color: #fff;
   border-color: rgb(255 255 255 / 16%);
   max-width: 900px;
-}
-
-.sx-scrolled .sx-nav .sx-lg-dark {
-  opacity: 0;
-}
-
-.sx-scrolled .sx-nav .sx-lg-light {
-  opacity: 1;
 }
 
 /* Hero entrance and ambient motion. */
@@ -342,9 +327,7 @@
     animation: none;
   }
 
-  .sx-nav,
-  .sx-nav .sx-lg-dark,
-  .sx-nav .sx-lg-light {
+  .sx-nav {
     transition: none;
   }
 

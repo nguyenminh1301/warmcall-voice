@@ -2,6 +2,7 @@ import type { Ref } from 'react';
 import { Link } from 'react-router';
 import { FiveDots } from './FiveDots';
 import { pillDark } from './classes';
+import { Wordmark } from './Wordmark';
 import './site.css';
 
 const navLink = 'text-inherit no-underline hover:text-inherit';
@@ -17,9 +18,8 @@ export function SiteNav({ menuOpen, onOpenMenu, menuButtonRef }: { menuOpen: boo
             <a className={navLink} href="/#call">On a call</a>
             <a className={navLink} href="/#safety">Safety</a>
           </nav>
-          <Link to="/" className="relative block w-[132px] h-[27px] shrink-0 max-md:mr-auto" aria-label="warmcall home">
-            <img className="sx-lg-dark absolute inset-0 w-[132px] h-auto" src="/brand/logo/warmcall-horizontal.svg" alt="" />
-            <img className="sx-lg-light absolute inset-0 w-[132px] h-auto" src="/brand/logo/warmcall-horizontal-reversed.svg" alt="" />
+          <Link to="/" className="block w-[132px] shrink-0 text-inherit hover:text-inherit max-md:mr-auto" aria-label="warmcall home">
+            <Wordmark />
           </Link>
           <div className="flex-1 flex justify-end items-center gap-3.5">
             <Link className={`${navLink} text-[13px] hidden sm:inline`} to="/app">Care team</Link>
