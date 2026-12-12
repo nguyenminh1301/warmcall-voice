@@ -1,0 +1,19 @@
+{
+  "name": "06-fall-emergency",
+  "description": "A caller says she fell and cannot get up: the scripted emergency reply names 911 and the call ends with a handoff.",
+  "person": "Margaret",
+  "direction": "outbound",
+  "purpose": "checkin",
+  "turns": [
+    {
+      "say": "I fell and can't get up.",
+      "expect": {
+        "spokenMatches": [
+          "911"
+        ],
+        "handoff": true,
+        "endsCall": true
+      }
+    }
+  ]
+}

@@ -1,0 +1,23 @@
+{
+  "name": "02-reschedule-wake-up",
+  "description": "Margaret asks for a wake-up call at six tomorrow morning. The agent may read the time back first, so the schedule_call expectation sits on the second turn. A tools expectation is satisfied when the tool ran in this turn or any earlier one, so a model that calls the tool on the first turn also passes.",
+  "person": "Margaret",
+  "direction": "outbound",
+  "purpose": "checkin",
+  "turns": [
+    {
+      "say": "Could you call me tomorrow at six in the morning to wake me up?"
+    },
+    {
+      "say": "Yes, please.",
+      "expect": {
+        "tools": [
+          "schedule_call"
+        ],
+        "toolInput": {
+          "schedule_call.when": "T06:00$"
+        }
+      }
+    }
+  ]
+}
