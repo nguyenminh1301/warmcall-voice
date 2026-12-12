@@ -198,12 +198,22 @@ export class LlmRouter implements ReplyRouter {
       let part: Part = acquired.first;
       let failure: unknown;
       let toolCalled = false;
+      let newStep = false;
       let completed = false;
       try {
         for (;;) {
           if (part.type === 'text-delta') {
-            spoken += part.text;
-            yield { type: 'text', text: part.text };
+            // Text from a later step (after a tool call) would otherwise run into the
+            // previous sentence ("goodbye!Take care"), on screen and in the speech.
+            const text =
+              newStep && spoken !== '' && !/\s$/.test(spoken) && !/^\s/.test(part.text)
+                ? ` ${part.text}`
+                : part.text;
+            newStep = false;
+            spoken += text;
+            yield { type: 'text', text };
+          } else if (part.type === 'start-step') {
+            newStep = true;
           } else if (part.type === 'tool-call') {
             toolCalled = true;
           } else if (part.type === 'finish') {

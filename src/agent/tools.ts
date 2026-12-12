@@ -277,7 +277,11 @@ export function buildTools(
       inputSchema: z.object({ reason: z.string() }),
       execute: logged('end_call', ({ reason }) => {
         ctx.pendingAction = { type: 'end', reason };
-        return { ok: true };
+        // Everything after this is spoken aloud: the model must not narrate the tool.
+        return {
+          ok: true,
+          note: 'The line closes after your goodbye. Do not mention this tool or say that the call has ended.',
+        };
       }),
     }),
   };

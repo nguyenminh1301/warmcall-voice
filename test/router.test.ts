@@ -275,6 +275,27 @@ describe('LlmRouter hedging', () => {
     expect(JSON.stringify(response)).toContain('done');
   });
 
+  it('puts a space between the text of consecutive steps', async () => {
+    const execute = vi.fn(() => Promise.resolve({ ok: true }));
+    const tools = { lookup: tool({ inputSchema: z.object({}), execute }) };
+    const model = mockModel(
+      {
+        chunks: [
+          { type: 'text-start', id: 't' },
+          { type: 'text-delta', id: 't', delta: 'Goodbye!' },
+          { type: 'text-end', id: 't' },
+          ...toolCallChunks(),
+        ],
+      },
+      { chunks: textChunks(['Take care.']) },
+    );
+    const { router } = setup([entryFor('google', model)]);
+
+    const events = await collect(router.stream(request({ tools })));
+
+    expect(textOf(events)).toBe('Goodbye! Take care.');
+  });
+
   it('moves to the next provider immediately when the first fails before any token', async () => {
     const broken = mockModel({ reject: apiError(500) });
     const healthy = mockModel({ chunks: textChunks(['ok']) });
