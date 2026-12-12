@@ -36,7 +36,8 @@
 .try-hero h1 {
   margin: 0;
   max-width: 680px;
-  font-size: clamp(36px, 6vw, 60px);
+  font-size: clamp(30px, 5vw + 8px, 60px);
+  overflow-wrap: break-word;
   line-height: 1.04;
   font-weight: 400;
   letter-spacing: -0.01em;
@@ -509,4 +510,53 @@
 .call-page-shell {
   max-width: 1080px;
   margin: 0 auto;
+}
+
+@media (max-width: 719.98px) {
+  .try-hero {
+    min-height: 0;
+    border-radius: 20px;
+  }
+
+  .try-hero-scrim {
+    background: linear-gradient(180deg, rgb(31 25 21 / 45%) 0%, rgb(31 25 21 / 85%) 100%);
+  }
+
+  .try-hero-body {
+    padding: 140px 20px 24px;
+    gap: 16px;
+  }
+
+  .try-hero-lead {
+    font-size: 16px;
+    line-height: 25px;
+  }
+
+  .try-hero-actions {
+    flex-direction: column;
+  }
+
+  .try-hero-actions .wc-btn {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .try-section {
+    padding-top: 40px;
+    gap: 24px;
+  }
+
+  .try-safety {
+    padding: 24px 20px;
+    border-radius: 20px;
+  }
+
+  .try-call {
+    gap: 24px;
+  }
+
+  .try-form {
+    padding: 20px;
+    border-radius: 20px;
+  }
 }

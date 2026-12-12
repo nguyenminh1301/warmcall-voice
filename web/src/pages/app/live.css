@@ -51,6 +51,10 @@
   align-items: flex-start;
 }
 
+.live-columns > * {
+  min-width: 0;
+}
+
 .live-transcript-card {
   flex: 999 1 520px;
   min-width: 0;
@@ -70,7 +74,7 @@
   font-size: 13px;
   color: var(--ink-muted);
   text-decoration: none;
-  min-height: 32px;
+  min-height: 40px;
 }
 
 .live-big {

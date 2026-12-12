@@ -40,10 +40,48 @@
   min-width: 0;
 }
 
+/* Three or four cards per row on a wide page; two per row on narrow ones, with an odd last card spanning the row. */
+@media (max-width: 760px) {
+  .ap-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .ap-stats > :last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 420px) {
+  .ap-stats .wc-stat-v {
+    font-size: 24px;
+    line-height: 30px;
+  }
+}
+
 .ap-flex {
   display: flex;
   flex-wrap: wrap;
   gap: 16px;
+}
+
+.ap-flex > * {
+  min-width: 0;
+}
+
+/* Scroll tables and wide rows inside their card, never the page. */
+.ap-panel {
+  overflow: hidden;
+}
+
+.ap-panel-head {
+  flex-wrap: wrap;
+}
+
+@media (max-width: 480px) {
+  .ap-search {
+    width: 100%;
+    margin-left: 0;
+  }
 }
 
 .ap-panel {
@@ -146,7 +184,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 38px;
+  height: 40px;
   width: 260px;
   max-width: 100%;
   padding: 0 12px;
