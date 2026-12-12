@@ -51,7 +51,7 @@ describe('seedIfEmpty', () => {
     const stored = db.prepare<[number], { verification_hash: string }>(
       'SELECT verification_hash FROM people WHERE id = ?',
     ).get(id);
-    expect(stored?.verification_hash).not.toContain('1945');
+    expect(stored?.verification_hash).toMatch(/^[0-9a-f]{32}:[0-9a-f]{64}$/);
     expect(JSON.stringify(getPerson(db, id))).not.toContain('verification');
   });
 

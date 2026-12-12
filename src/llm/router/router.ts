@@ -95,12 +95,18 @@ function gateTools(tools: ToolSet | undefined, gate: Promise<boolean>): ToolSet 
   return gated;
 }
 
+/** What a call session needs from the router; lets tests substitute a fake. */
+export interface ReplyRouter {
+  stream(req: RouteRequest): AsyncIterable<RouterEvent>;
+  forgetCall(callId: string): void;
+}
+
 /**
  * Sends each reply request to the best available provider, hedges to a second
  * one when the first is slow, and continues a reply on another provider when a
  * stream dies mid-sentence.
  */
-export class LlmRouter {
+export class LlmRouter implements ReplyRouter {
   /** Provider that last won a request, per call. */
   private readonly sticky = new Map<string, string>();
 
@@ -133,6 +139,11 @@ export class LlmRouter {
       const bSticky = this.keyOf(b) === stickyKey ? 0 : 1;
       return aSticky - bSticky || latencyOf(a) - latencyOf(b) || priorityOf(a) - priorityOf(b);
     });
+  }
+
+  /** Drops the call's sticky provider; call when the call ends. */
+  forgetCall(callId: string): void {
+    this.sticky.delete(callId);
   }
 
   async *stream(req: RouteRequest): AsyncGenerator<RouterEvent> {

@@ -1,7 +1,8 @@
 // Text stand-in for Twilio ConversationRelay: connects to /relay, signs the
 // upgrade like Twilio does, and lets you type caller lines on stdin.
 //
-// Usage: npm run fake-relay -- [--url ws://localhost:3000/relay]
+// Usage: npm run fake-relay -- [--url ws://localhost:3000/relay] [--person <id>]
+//   [--purpose checkin|inbound|guest] [--direction text|inbound|outbound]
 // Commands: any line is sent as a caller prompt; /interrupt interrupts the
 // reply being received; /quit closes the connection.
 import { randomBytes } from 'node:crypto';
@@ -26,6 +27,21 @@ const url =
   (urlFlag >= 0 ? process.argv[urlFlag + 1] : undefined) ??
   `ws://localhost:${process.env.PORT?.trim() || 3000}/relay`;
 
+function flag(name: string): string | undefined {
+  const index = process.argv.indexOf(`--${name}`);
+  return index >= 0 ? process.argv[index + 1] : undefined;
+}
+
+// `channel: text` keeps the session on free models whatever direction it simulates.
+const customParameters: Record<string, string> = {
+  channel: 'text',
+  direction: flag('direction') ?? 'text',
+};
+const personId = flag('person');
+if (personId !== undefined) customParameters.personId = personId;
+const purpose = flag('purpose');
+if (purpose !== undefined) customParameters.purpose = purpose;
+
 const signedUrl = `${baseUrl.replace(/\/+$/, '').replace(/^https?:\/\//, 'wss://')}/relay`;
 const signature = twilio.getExpectedTwilioSignature(authToken, signedUrl, {});
 
@@ -45,10 +61,8 @@ socket.on('open', () => {
   send({
     type: 'setup',
     sessionId: `fake-${suffix}`,
-    callSid: `CAfake${suffix}`,
-    from: '+15550000000',
-    to: '+15550000001',
-    direction: 'inbound',
+    callSid: `TEXT-${suffix}`,
+    customParameters,
   });
   console.log('connected; type a line to speak, /interrupt or /quit');
   // Read caller lines only once the socket is open, so piped input is not sent early.
@@ -61,7 +75,14 @@ socket.on('message', (data) => {
     type?: string;
     token?: string;
     last?: boolean;
+    handoffData?: string;
   };
+  if (message.type === 'end') {
+    console.log(
+      `\n[call ended]${message.handoffData === undefined ? '' : ` ${message.handoffData}`}`,
+    );
+    return;
+  }
   if (message.type !== 'text') return;
   const now = Date.now();
   if (message.token) {

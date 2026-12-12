@@ -2,10 +2,13 @@ import formbody from '@fastify/formbody';
 import websocket from '@fastify/websocket';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { loadConfig, type Config } from './config.js';
-import { createModel } from './llm/models.js';
-import { createReplyStreamer } from './llm/stream-reply.js';
+import { insertLlmUsage } from './db/calls.js';
+import { openDatabase, type Database } from './db/database.js';
+import { seedIfEmpty } from './db/seed.js';
+import { ProviderHealth } from './llm/router/health.js';
+import { buildRegistry } from './llm/router/registry.js';
+import { LlmRouter, type ReplyRouter } from './llm/router/router.js';
 import { registerRelayRoute } from './relay/route.js';
-import type { ReplyStreamer } from './relay/session.js';
 import { registerCallPageRoute } from './routes/call-page.js';
 import { registerTwimlRoutes } from './routes/twiml.js';
 import { registerVoiceTokenRoute } from './routes/voice-token.js';
@@ -13,7 +16,8 @@ import { registerVoiceTokenRoute } from './routes/voice-token.js';
 export interface BuildAppOptions {
   logger?: boolean;
   config?: Config;
-  replyStreamer?: ReplyStreamer;
+  db?: Database;
+  router?: ReplyRouter;
 }
 
 /**
@@ -35,12 +39,36 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
   registerVoiceTokenRoute(app, config);
   registerCallPageRoute(app);
 
-  const replyStreamer =
-    options.replyStreamer ??
-    createReplyStreamer(() => createModel(config, config.LLM_SPIKE_PROVIDER).model);
+  let db = options.db;
+  if (db === undefined) {
+    db = openDatabase(':memory:');
+    seedIfEmpty(db, { now: new Date() });
+  }
+  const database = db;
+  const router =
+    options.router ??
+    new LlmRouter({
+      entries: buildRegistry(config),
+      health: new ProviderHealth({
+        now: Date.now,
+        windowSize: config.LLM_TTFT_WINDOW,
+        defaultCooldownMs: config.LLM_COOLDOWN_DEFAULT_S * 1000,
+        geminiReserve: config.GEMINI_DAILY_RESERVE,
+        dailySpendCapUsd: config.DEEPSEEK_DAILY_SPEND_CAP_USD,
+      }),
+      hedgeMs: config.LLM_HEDGE_MS,
+      now: Date.now,
+      onMetric: (metric) => {
+        insertLlmUsage(database, {
+          ...metric,
+          callId: metric.callId === undefined ? null : Number(metric.callId),
+        });
+      },
+      log: (event, data) => app.log.info({ event, ...data }, event),
+    });
   // Registered inside a plugin so the WebSocket plugin is loaded before the route is added.
   void app.register((instance) => {
-    registerRelayRoute(instance, config, replyStreamer);
+    registerRelayRoute(instance, { config, db: database, router });
     return Promise.resolve();
   });
 

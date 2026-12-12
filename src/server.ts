@@ -17,7 +17,7 @@ try {
     demoResidentPhone: config.DEMO_RESIDENT_PHONE,
     now: new Date(),
   });
-  const app = buildApp({ logger: true });
+  const app = buildApp({ logger: true, config, db });
   app.log.info({ seededPeople: seeded }, 'database ready');
   // Bind to all interfaces: the hosting platform routes traffic to $PORT on 0.0.0.0.
   await app.listen({ port: config.PORT, host: '0.0.0.0' });

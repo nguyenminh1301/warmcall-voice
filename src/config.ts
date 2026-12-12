@@ -80,10 +80,6 @@ export const configSchema = z.object({
   ),
   RELAY_LANGUAGE: z.preprocess(blankToUndefined, z.string().default('en-US')),
 
-  LLM_SPIKE_PROVIDER: z.preprocess(
-    blankToUndefined,
-    z.enum(['google', 'openrouter', 'deepseek']).default('google'),
-  ),
   GEMINI_MODEL: z.preprocess(
     blankToUndefined,
     z.string().default('gemini-flash-lite-latest'),

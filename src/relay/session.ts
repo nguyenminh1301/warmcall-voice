@@ -1,11 +1,11 @@
+import type { ModelMessage, ToolSet } from 'ai';
+import { CANNED } from '../agent/canned.js';
+import type { CallContext } from '../agent/call-context.js';
+import { CRISIS_SCRIPTS, detectCrisis, type CrisisKind } from '../agent/crisis.js';
+import type { ReplyRouter } from '../llm/router/router.js';
+import type { RouterEvent, TaskClass } from '../llm/router/types.js';
+export { BRIDGE_LINE } from './bridge-line.js';
 import { parseIncoming, type OutgoingMessage } from './protocol.js';
-
-export type ChatMessage = { role: 'system' | 'user' | 'assistant'; content: string };
-
-export type ReplyStreamer = (
-  history: readonly ChatMessage[],
-  signal: AbortSignal,
-) => AsyncIterable<string>;
 
 export type TurnMetric = {
   promptAt: number;
@@ -13,47 +13,76 @@ export type TurnMetric = {
   lastTokenAt?: number;
   interrupted: boolean;
   failed: boolean;
+  provider?: string;
+  hedged: boolean;
 };
 
-/** Spoken when the reply stream fails part-way, so the caller is never left waiting. */
-export const BRIDGE_LINE = 'Sorry, I lost my train of thought. Could you say that again?';
+/** One spoken or heard turn, emitted once it is complete, for persistence. */
+export interface TurnRecord {
+  idx: number;
+  role: 'user' | 'assistant';
+  text: string;
+  spokenText?: string;
+  interrupted: boolean;
+  provider?: string;
+  model?: string;
+  ttftMs?: number;
+  totalMs?: number;
+  hedged: boolean;
+  fallback: boolean;
+  /** True when the reply ended with a router failure and a canned line was spoken. */
+  failed?: boolean;
+}
 
 export interface RelaySessionOptions {
   send: (message: OutgoingMessage) => void;
-  streamer: ReplyStreamer;
-  systemPrompt: string;
+  router: ReplyRouter;
+  ctx: CallContext;
+  /** 'conversation' for real calls, 'dev' for the text fake. */
+  taskClass: TaskClass;
+  /** Router stickiness key, `String(ctx.callId)`. */
+  callKey: string;
+  /** Called before every request, because verification can change the instructions. */
+  buildInstructions: () => string;
+  tools: ToolSet;
   now?: () => number;
   log?: (event: string, data?: Record<string, unknown>) => void;
+  onTurn?: (turn: TurnRecord) => void;
+  onCrisis?: (kind: CrisisKind, utterance: string) => void;
+  /** Called once when the call is closed after two consecutive failed replies. */
+  onAgentFailure?: () => void;
 }
 
 /** State of the reply currently being streamed. */
 interface ActiveReply {
   controller: AbortController;
   metric: TurnMetric;
-  /** Assistant message of this reply; created when the first text arrives. */
-  message?: ChatMessage;
+  /** Everything streamed to the caller so far. */
+  spoken: string;
+  model?: string;
+  continued: boolean;
 }
 
 /** Per-call conversation state: history, streaming of replies and interruption handling. */
 export class RelaySession {
-  private readonly send: (message: OutgoingMessage) => void;
-  private readonly streamer: ReplyStreamer;
+  private readonly opts: RelaySessionOptions;
   private readonly now: () => number;
   private readonly log: (event: string, data?: Record<string, unknown>) => void;
-  private readonly messages: ChatMessage[];
+  private readonly messages: ModelMessage[] = [];
   private readonly metrics: TurnMetric[] = [];
   private active: ActiveReply | undefined;
   private sid: string | undefined;
+  private nextIdx = 0;
+  private consecutiveFailures = 0;
+  private ended = false;
 
   constructor(options: RelaySessionOptions) {
-    this.send = options.send;
-    this.streamer = options.streamer;
+    this.opts = options;
     this.now = options.now ?? Date.now;
     this.log = options.log ?? (() => undefined);
-    this.messages = [{ role: 'system', content: options.systemPrompt }];
   }
 
-  get history(): readonly ChatMessage[] {
+  get history(): readonly ModelMessage[] {
     return this.messages;
   }
 
@@ -74,17 +103,19 @@ export class RelaySession {
     }
     switch (message.type) {
       case 'setup':
+        // The route reads the setup parameters; the session only remembers the call SID for logs.
         this.sid = message.callSid;
         return;
       case 'prompt':
         if (!message.last) return;
-        await this.reply(message.voicePrompt);
+        await this.respond(message.voicePrompt, true);
         return;
       case 'interrupt':
         this.interrupt(message.utteranceUntilInterrupt);
         return;
       case 'dtmf':
         this.log('relay.dtmf', { digit: message.digit });
+        await this.respond(`(Caller pressed ${message.digit})`, false);
         return;
       case 'error':
         this.log('relay.error', { description: message.description });
@@ -97,59 +128,137 @@ export class RelaySession {
     this.abortActive();
   }
 
-  private abortActive(): void {
-    if (!this.active) return;
-    this.active.metric.interrupted = true;
-    this.active.controller.abort();
+  private emit(turn: Omit<TurnRecord, 'idx'>): void {
+    const record: TurnRecord = { idx: this.nextIdx++, ...turn };
+    this.opts.onTurn?.(record);
+  }
+
+  /** Stops the active reply and records what was streamed of it. */
+  private abortActive(heard?: string): ActiveReply | undefined {
+    const reply = this.active;
+    if (!reply) return undefined;
+    reply.metric.interrupted = true;
+    reply.controller.abort();
     this.active = undefined;
+    if (reply.spoken !== '') {
+      this.emit({
+        role: 'assistant',
+        text: reply.spoken,
+        ...(heard === undefined ? {} : { spokenText: heard }),
+        interrupted: true,
+        provider: reply.metric.provider,
+        model: reply.model,
+        ...this.timings(reply.metric),
+        hedged: reply.metric.hedged,
+        fallback: reply.continued,
+      });
+    }
+    return reply;
+  }
+
+  private timings(metric: TurnMetric): { ttftMs?: number; totalMs?: number } {
+    return {
+      ...(metric.firstTokenAt === undefined ? {} : { ttftMs: metric.firstTokenAt - metric.promptAt }),
+      ...(metric.lastTokenAt === undefined ? {} : { totalMs: metric.lastTokenAt - metric.promptAt }),
+    };
   }
 
   private interrupt(heard: string): void {
-    const reply = this.active;
-    if (reply) {
+    if (this.active) {
       // The stream is still running: stop it and keep only what was spoken.
-      this.abortActive();
-      if (reply.message) reply.message.content = heard;
-    } else {
-      // The reply already finished streaming; the caller heard only part of it.
-      const last = this.messages[this.messages.length - 1];
-      if (last?.role === 'assistant') last.content = heard;
-      const metric = this.metrics[this.metrics.length - 1];
-      if (metric) metric.interrupted = true;
+      this.abortActive(heard);
+      if (heard !== '') this.messages.push({ role: 'assistant', content: heard });
+      return;
     }
-    this.dropEmptyTrailingAssistant();
+    // The reply already finished streaming; the caller heard only part of it.
+    const index = this.messages.length - 1;
+    const last = this.messages[index];
+    if (last?.role === 'assistant') {
+      if (typeof last.content === 'string') {
+        if (heard === '') this.messages.pop();
+        else last.content = heard;
+      } else {
+        const kept = last.content.filter((part) => part.type !== 'text');
+        const content = heard === '' ? kept : [...kept, { type: 'text' as const, text: heard }];
+        if (content.length === 0) this.messages.pop();
+        else last.content = content;
+      }
+    }
+    const metric = this.metrics[this.metrics.length - 1];
+    if (metric) metric.interrupted = true;
   }
 
-  private dropEmptyTrailingAssistant(): void {
-    const last = this.messages[this.messages.length - 1];
-    if (last?.role === 'assistant' && last.content === '') this.messages.pop();
+  private speak(text: string): void {
+    this.opts.send({ type: 'text', token: text, last: false });
+    this.opts.send({ type: 'text', token: '', last: true });
   }
 
-  private async reply(userText: string): Promise<void> {
+  private async respond(userText: string, detectCrises: boolean): Promise<void> {
+    if (this.ended) return;
     this.abortActive();
     this.messages.push({ role: 'user', content: userText });
+    this.emit({ role: 'user', text: userText, interrupted: false, hedged: false, fallback: false });
 
-    const metric: TurnMetric = { promptAt: this.now(), interrupted: false, failed: false };
+    const kind = detectCrises ? detectCrisis(userText) : null;
+    if (kind !== null) {
+      this.handleCrisis(kind, userText);
+      return;
+    }
+    await this.reply();
+  }
+
+  private handleCrisis(kind: CrisisKind, utterance: string): void {
+    const script = CRISIS_SCRIPTS[kind];
+    this.speak(script);
+    this.messages.push({ role: 'assistant', content: script });
+    this.emit({ role: 'assistant', text: script, interrupted: false, hedged: false, fallback: false });
+    this.opts.onCrisis?.(kind, utterance);
+    this.end({ reason: `crisis:${kind}`, summary: utterance });
+  }
+
+  private end(handoff?: { reason: string; summary: string }): void {
+    this.ended = true;
+    this.opts.send(
+      handoff === undefined
+        ? { type: 'end' }
+        : { type: 'end', handoffData: JSON.stringify(handoff) },
+    );
+  }
+
+  private async reply(): Promise<void> {
+    const metric: TurnMetric = {
+      promptAt: this.now(),
+      interrupted: false,
+      failed: false,
+      hedged: false,
+    };
     this.metrics.push(metric);
-    const reply: ActiveReply = { controller: new AbortController(), metric };
+    const reply: ActiveReply = {
+      controller: new AbortController(),
+      metric,
+      spoken: '',
+      continued: false,
+    };
     this.active = reply;
     const { signal } = reply.controller;
+    let responseMessages: ModelMessage[] | undefined;
 
-    const append = (text: string): void => {
-      if (!reply.message) {
-        reply.message = { role: 'assistant', content: '' };
-        this.messages.push(reply.message);
-      }
-      reply.message.content += text;
-    };
-
-    // Resolves when the reply is aborted, so a streamer that ignores the signal cannot block us.
+    // Resolves when the reply is aborted, so a router that ignores the signal cannot block us.
     const aborted = new Promise<'aborted'>((resolve) => {
       signal.addEventListener('abort', () => resolve('aborted'), { once: true });
     });
 
-    // The streamer gets a copy so later pushes cannot change what it received.
-    const iterator = this.streamer([...this.messages], signal)[Symbol.asyncIterator]();
+    const events = this.opts.router.stream({
+      callId: this.opts.callKey,
+      taskClass: this.opts.taskClass,
+      instructions: this.opts.buildInstructions(),
+      // A copy, so later pushes cannot change what the router received.
+      messages: [...this.messages],
+      tools: this.opts.tools,
+      signal,
+    });
+    const iterator = events[Symbol.asyncIterator]();
+
     try {
       for (;;) {
         const step = await Promise.race([iterator.next(), aborted]);
@@ -158,26 +267,112 @@ export class RelaySession {
           return;
         }
         if (step.done) break;
-        const token = step.value;
-        if (token === '') continue;
-        const at = this.now();
-        metric.firstTokenAt ??= at;
-        metric.lastTokenAt = at;
-        append(token);
-        this.send({ type: 'text', token, last: false });
+        this.onRouterEvent(reply, step.value, (messages) => {
+          responseMessages = messages;
+        });
       }
-      this.send({ type: 'text', token: '', last: true });
-      if (this.active === reply) this.active = undefined;
     } catch (error) {
       if (signal.aborted) return;
+      this.active = undefined;
       metric.failed = true;
       this.log('relay.stream_failed', {
         message: error instanceof Error ? error.message : String(error),
       });
-      append(BRIDGE_LINE);
-      this.send({ type: 'text', token: BRIDGE_LINE, last: false });
-      this.send({ type: 'text', token: '', last: true });
-      if (this.active === reply) this.active = undefined;
+      this.onFailure(reply);
+      return;
+    }
+
+    this.active = undefined;
+    this.consecutiveFailures = 0;
+    this.opts.send({ type: 'text', token: '', last: true });
+    if (responseMessages !== undefined) {
+      this.messages.push(...responseMessages);
+    } else if (reply.spoken !== '') {
+      this.messages.push({ role: 'assistant', content: reply.spoken });
+    }
+    this.emit({
+      role: 'assistant',
+      text: reply.spoken,
+      interrupted: false,
+      provider: metric.provider,
+      model: reply.model,
+      ...this.timings(metric),
+      hedged: metric.hedged,
+      fallback: reply.continued,
+    });
+    this.applyPendingAction();
+  }
+
+  private onRouterEvent(
+    reply: ActiveReply,
+    event: RouterEvent,
+    setResponse: (messages: ModelMessage[]) => void,
+  ): void {
+    switch (event.type) {
+      case 'meta':
+        reply.metric.provider = event.provider;
+        reply.metric.hedged = event.hedged;
+        reply.model = event.model;
+        reply.continued = event.continued;
+        return;
+      case 'text': {
+        if (event.text === '') return;
+        const at = this.now();
+        reply.metric.firstTokenAt ??= at;
+        reply.metric.lastTokenAt = at;
+        reply.spoken += event.text;
+        this.opts.send({ type: 'text', token: event.text, last: false });
+        return;
+      }
+      case 'response':
+        setResponse(event.messages);
+        return;
+    }
+  }
+
+  private onFailure(reply: ActiveReply): void {
+    this.consecutiveFailures += 1;
+    const partial = reply.spoken;
+    if (this.consecutiveFailures === 1) {
+      const line = partial === '' ? CANNED.retry : CANNED.bridge;
+      this.speak(line);
+      this.messages.push({ role: 'assistant', content: partial + line });
+      this.emit({
+        role: 'assistant',
+        text: partial + line,
+        interrupted: false,
+        provider: reply.metric.provider,
+        model: reply.model,
+        hedged: reply.metric.hedged,
+        fallback: reply.continued,
+        failed: true,
+      });
+      return;
+    }
+    const line = CANNED.closeAfterFailures;
+    this.speak(line);
+    this.messages.push({ role: 'assistant', content: partial + line });
+    this.emit({
+      role: 'assistant',
+      text: partial + line,
+      interrupted: false,
+      hedged: false,
+      fallback: false,
+      failed: true,
+    });
+    this.opts.onAgentFailure?.();
+    this.end();
+  }
+
+  private applyPendingAction(): void {
+    const { ctx } = this.opts;
+    const action = ctx.pendingAction;
+    if (action === undefined) return;
+    ctx.pendingAction = undefined;
+    if (action.type === 'handoff') {
+      this.end({ reason: action.reason, summary: action.summary });
+    } else {
+      this.end();
     }
   }
 }
