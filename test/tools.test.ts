@@ -131,7 +131,39 @@ describe('call tools', () => {
     expect(alert).toEqual({ level: 'urgent', quote: 'I fell yesterday' });
   });
 
+  describe('transfer_to_human with reason explicit_request', () => {
+    const input = { reason: 'asked', reasonCode: 'explicit_request', summary: 's' };
+    const refusal = { ok: false, error: 'The caller did not ask for a person. Ask what they need.' };
+
+    it('is refused when the caller did not mention a person', async () => {
+      ctx.recentCallerTexts = ["I'm alright today.", 'Okay. Shoot.'];
+      expect(await run('transfer_to_human', input)).toEqual(refusal);
+      expect(ctx.pendingAction).toBeUndefined();
+      ctx.recentCallerTexts = undefined;
+      expect(await run('transfer_to_human', input)).toEqual(refusal);
+      expect(ctx.pendingAction).toBeUndefined();
+    });
+
+    it.each([
+      'Can I talk to a real person?',
+      'Is someone there from the team?',
+      'I want to speak with the nurse',
+      'Get me a human please',
+    ])('is accepted when a recent utterance says "%s"', async (text) => {
+      ctx.recentCallerTexts = ['Hello there.', text];
+      expect(await run('transfer_to_human', input)).toEqual({ ok: true });
+      expect(ctx.pendingAction?.type).toBe('handoff');
+    });
+
+    it('does not restrict other reason codes', async () => {
+      ctx.recentCallerTexts = ['Okay. Shoot.'];
+      expect(await run('transfer_to_human', { ...input, reasonCode: 'safety' })).toEqual({ ok: true });
+      expect(ctx.pendingAction).toMatchObject({ type: 'handoff', reasonCode: 'safety' });
+    });
+  });
+
   it('transfer_to_human and end_call set the pending action', async () => {
+    ctx.recentCallerTexts = ['Please put me through to someone.'];
     const out = await run('transfer_to_human', {
       reason: 'asked',
       reasonCode: 'explicit_request',

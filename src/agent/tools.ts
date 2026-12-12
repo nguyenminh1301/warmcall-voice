@@ -118,6 +118,14 @@ function spokenMinutes(minutes: number): string {
   return minutes === 1 ? 'in about a minute' : `in about ${minutes} minutes`;
 }
 
+/** Words that show the caller asked for a person; speech recognition errors alone must not start a transfer. */
+const PERSON_REQUEST =
+  /\b(person|people|human|someone|somebody|real|nurse|coordinator|staff|team|operator|representative|(?:talk|speak)(?:ing)? (?:to|with))\b/i;
+
+function mentionsPerson(utterances: readonly string[]): boolean {
+  return utterances.some((text) => PERSON_REQUEST.test(text));
+}
+
 export function buildTools(
   db: Database,
   ctx: CallContext,
@@ -235,6 +243,9 @@ export function buildTools(
         summary: z.string().describe('Short summary of the call so far for the person taking over'),
       }),
       execute: logged('transfer_to_human', ({ reason, reasonCode, summary }) => {
+        if (reasonCode === 'explicit_request' && !mentionsPerson(ctx.recentCallerTexts ?? [])) {
+          return { ok: false, error: 'The caller did not ask for a person. Ask what they need.' };
+        }
         ctx.pendingAction = { type: 'handoff', reason, reasonCode, summary };
         return { ok: true };
       }),
