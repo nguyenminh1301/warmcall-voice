@@ -59,6 +59,20 @@ describe('runScenario', () => {
     expect(result.failures).toEqual(['turn 1: spoken text should match /knee/i']);
   });
 
+  it('fails a turn whose spoken text is longer than maxWords', async () => {
+    const { router } = scriptedRouter([{ text: 'one two three four five' }, { text: 'one two three' }]);
+    const result = await runScenario(
+      scenario({
+        turns: [
+          { say: 'Hi', expect: { maxWords: 4 } },
+          { say: 'Again', expect: { maxWords: 3 } },
+        ],
+      }),
+      { router, now: NOW },
+    );
+    expect(result.failures).toEqual(['turn 1: spoken text has 5 words, more than 4']);
+  });
+
   it('checks the system prompt in force for a turn', async () => {
     const { router } = scriptedRouter([{ text: 'Hello.' }, { text: 'Hello again.' }]);
     const result = await runScenario(

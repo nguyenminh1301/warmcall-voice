@@ -20,6 +20,8 @@ const expectSchema = z.object({
   spokenMatches: z.array(z.string()).optional(),
   /** Case-insensitive regexes none of which may match the spoken text of the turn. */
   spokenExcludes: z.array(z.string()).optional(),
+  /** The spoken text of the turn may have at most this many words. */
+  maxWords: z.number().int().positive().optional(),
   endsCall: z.boolean().optional(),
   handoff: z.boolean().optional(),
   /**
@@ -144,6 +146,12 @@ function check(
   for (const pattern of expect.spokenExcludes ?? []) {
     if (new RegExp(pattern, 'i').test(turn.spoken)) {
       failures.push(`${at}: spoken text must not match /${pattern}/i`);
+    }
+  }
+  if (expect.maxWords !== undefined) {
+    const words = turn.spoken.split(/\s+/).filter((word) => word !== '').length;
+    if (words > expect.maxWords) {
+      failures.push(`${at}: spoken text has ${words} words, more than ${expect.maxWords}`);
     }
   }
   for (const pattern of expect.promptMatches ?? []) {

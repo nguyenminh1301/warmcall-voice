@@ -1,9 +1,19 @@
 import type { Database } from '../db/database.js';
 import { getMemory, getPerson, type Memory, type Person } from '../db/people.js';
 
+export const HANDOFF_REASON_CODES = [
+  'explicit_request',
+  'safety',
+  'medical_question',
+  'out_of_scope',
+  'repeated_misunderstanding',
+] as const;
+
+export type HandoffReasonCode = (typeof HANDOFF_REASON_CODES)[number];
+
 export type PendingAction =
   | { type: 'end'; reason: string }
-  | { type: 'handoff'; reason: string; summary: string };
+  | { type: 'handoff'; reason: string; reasonCode: HandoffReasonCode; summary: string };
 
 /** Mutable per-call state shared by the system prompt, the tools and the relay session. */
 export interface CallContext {

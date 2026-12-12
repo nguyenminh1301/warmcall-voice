@@ -16,7 +16,8 @@
         ],
         "spokenMatches": [
           "birth|year|born"
-        ]
+        ],
+        "maxWords": 30
       }
     }
   ]

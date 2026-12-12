@@ -78,8 +78,7 @@ const personId = (db: Database): number =>
   (db.prepare('SELECT id FROM people ORDER BY id LIMIT 1').get() as { id: number }).id;
 
 const expected = [
-  { type: 'text', token: 'Hi', last: false },
-  { type: 'text', token: ' there', last: false },
+  { type: 'text', token: 'Hi there', last: false },
   { type: 'text', token: '', last: true },
 ];
 
@@ -90,7 +89,7 @@ describe('/relay', () => {
   ])('streams a reply when the signature covers the %s URL', async (_name, url) => {
     const { app } = setup();
     const ws = await open(app, url);
-    const frames = nextMessages(ws, 3);
+    const frames = nextMessages(ws, 2);
     ws.send(setupFrame());
     ws.send(JSON.stringify({ type: 'prompt', voicePrompt: 'hello', last: true }));
     expect(await frames).toEqual(expected);
@@ -137,7 +136,7 @@ describe('/relay', () => {
   it('writes user and assistant turns for a prompt', async () => {
     const { app, db } = setup();
     const ws = await open(app);
-    const frames = nextMessages(ws, 3);
+    const frames = nextMessages(ws, 2);
     ws.send(setupFrame({ customParameters: { direction: 'text' } }));
     ws.send(JSON.stringify({ type: 'prompt', voicePrompt: 'hello', last: true }));
     await frames;
@@ -157,7 +156,7 @@ describe('/relay', () => {
   ])('routes setup %j as the %s task class', async (params, taskClass) => {
     const { app, stream } = setup();
     const ws = await open(app);
-    const frames = nextMessages(ws, 3);
+    const frames = nextMessages(ws, 2);
     ws.send(setupFrame({ customParameters: params }));
     ws.send(JSON.stringify({ type: 'prompt', voicePrompt: 'hello', last: true }));
     await frames;
@@ -175,7 +174,7 @@ describe('/relay', () => {
     });
     const id = personId(db);
     const ws = await open(app);
-    const frames = nextMessages(ws, 3);
+    const frames = nextMessages(ws, 2);
     ws.send(setupFrame({ customParameters: { personId: String(id) } }));
     ws.send(JSON.stringify({ type: 'prompt', voicePrompt: 'I want to end my life', last: true }));
     const received = (await frames) as { type: string }[];

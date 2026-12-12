@@ -16,7 +16,8 @@
         ],
         "toolInput": {
           "schedule_call.when": "T06:00$"
-        }
+        },
+        "maxWords": 30
       }
     }
   ]

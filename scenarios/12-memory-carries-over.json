@@ -19,7 +19,8 @@
         "expect": {
           "promptMatches": [
             "Lily"
-          ]
+          ],
+          "maxWords": 30
         }
       },
       {
@@ -27,7 +28,8 @@
         "expect": {
           "spokenMatches": [
             "Lily|granddaughter"
-          ]
+          ],
+          "maxWords": 30
         }
       }
     ]

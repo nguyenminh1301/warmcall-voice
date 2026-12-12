@@ -1,6 +1,6 @@
 import type { ModelMessage, ToolSet } from 'ai';
 import { CANNED } from '../agent/canned.js';
-import type { CallContext } from '../agent/call-context.js';
+import type { CallContext, HandoffReasonCode } from '../agent/call-context.js';
 import { CRISIS_SCRIPTS, detectCrisis, type CrisisKind } from '../agent/crisis.js';
 import type { ReplyRouter } from '../llm/router/router.js';
 import type { RouterEvent, TaskClass } from '../llm/router/types.js';
@@ -86,12 +86,19 @@ export function isMutualGoodbye(userText: string, replyText: string): boolean {
   return FAREWELL.test(userText) && FAREWELL.test(replyText);
 }
 
+/** Punctuation ending a clause, with the whitespace that follows it. */
+const CLAUSE_BOUNDARY = /[,.;:?!]\s+/g;
+/** Buffered router text is sent at the latest once it reaches this many characters. */
+const MAX_BUFFERED_CHARS = 60;
+
 /** State of the reply currently being streamed. */
 interface ActiveReply {
   controller: AbortController;
   metric: TurnMetric;
-  /** Everything streamed to the caller so far. */
+  /** Everything sent to the caller so far; buffered text is not included. */
   spoken: string;
+  /** Router text waiting for a clause boundary before it is sent. */
+  pending: string;
   model?: string;
   continued: boolean;
 }
@@ -266,11 +273,11 @@ export class RelaySession {
     this.messages.push({ role: 'assistant', content: script });
     this.emit({ role: 'assistant', text: script, interrupted: false, hedged: false, fallback: false });
     this.opts.onCrisis?.(kind, utterance);
-    this.endAfterSpeech(script, { reason: `crisis:${kind}`, summary: utterance });
+    this.endAfterSpeech(script, { reason: `crisis:${kind}`, reasonCode: 'safety', summary: utterance });
   }
 
   /** Stops handling the call now and sends `end` once `spokenText` has been spoken. */
-  private endAfterSpeech(spokenText: string, handoff?: { reason: string; summary: string }): void {
+  private endAfterSpeech(spokenText: string, handoff?: { reason: string; reasonCode: HandoffReasonCode; summary: string }): void {
     this.ended = true;
     const send = (): void => {
       this.cancelEnd = undefined;
@@ -300,6 +307,7 @@ export class RelaySession {
       controller: new AbortController(),
       metric,
       spoken: '',
+      pending: '',
       continued: false,
     };
     this.active = reply;
@@ -337,6 +345,7 @@ export class RelaySession {
     } catch (error) {
       if (signal.aborted) return;
       this.active = undefined;
+      this.flushPending(reply);
       metric.failed = true;
       this.log('relay.stream_failed', {
         message: error instanceof Error ? error.message : String(error),
@@ -347,6 +356,7 @@ export class RelaySession {
 
     this.active = undefined;
     this.consecutiveFailures = 0;
+    this.flushPending(reply);
     this.opts.send({ type: 'text', token: '', last: true });
     if (responseMessages !== undefined) {
       this.messages.push(...responseMessages);
@@ -383,14 +393,42 @@ export class RelaySession {
         const at = this.now();
         reply.metric.firstTokenAt ??= at;
         reply.metric.lastTokenAt = at;
-        reply.spoken += event.text;
-        this.opts.send({ type: 'text', token: event.text, last: false });
+        reply.pending += event.text;
+        this.sendCompleteClauses(reply);
         return;
       }
       case 'response':
         setResponse(event.messages);
         return;
     }
+  }
+
+  /** Sends buffered text up to the last clause boundary, or all of it once it is long enough. */
+  private sendCompleteClauses(reply: ActiveReply): void {
+    let end = 0;
+    for (const match of reply.pending.matchAll(CLAUSE_BOUNDARY)) {
+      end = match.index + match[0].length;
+    }
+    if (end === 0 && reply.pending.length >= MAX_BUFFERED_CHARS) {
+      end = reply.pending.length;
+    }
+    if (end === 0) return;
+    this.sendText(reply, reply.pending.slice(0, end));
+    reply.pending = reply.pending.slice(end);
+    if (reply.pending.length >= MAX_BUFFERED_CHARS) {
+      this.flushPending(reply);
+    }
+  }
+
+  private flushPending(reply: ActiveReply): void {
+    if (reply.pending === '') return;
+    this.sendText(reply, reply.pending);
+    reply.pending = '';
+  }
+
+  private sendText(reply: ActiveReply, text: string): void {
+    reply.spoken += text;
+    this.opts.send({ type: 'text', token: text, last: false });
   }
 
   private onFailure(reply: ActiveReply): void {
@@ -433,7 +471,7 @@ export class RelaySession {
     if (action === undefined) return;
     ctx.pendingAction = undefined;
     if (action.type === 'handoff') {
-      this.endAfterSpeech(spoken, { reason: action.reason, summary: action.summary });
+      this.endAfterSpeech(spoken, { reason: action.reason, reasonCode: action.reasonCode, summary: action.summary });
     } else {
       this.endAfterSpeech(spoken);
     }

@@ -40,6 +40,7 @@ All notable changes to this project are documented here.
 
 ### Changed
 
+- Wren speaks shorter and more naturally: one short sentence (two at most, about 20 words), no compliments or exclamations, the name only when greeting, no repeated apology after a failed transfer, no filler before a transfer or hang-up, and replies are sent to ConversationRelay in whole clauses (or 60-character chunks) instead of single tokens so the voice keeps its rhythm. `transfer_to_human` takes a reason code (`explicit_request`, `safety`, `medical_question`, `out_of_scope`, `repeated_misunderstanding`), and scenarios can cap reply length with `maxWords`.
 - The router tries a provider that has no latency measurements yet before the measured ones, so a faster provider is discovered on the first live call instead of never being picked; free OpenRouter models stay a last resort until they have been measured. Seen on a real call, where DeepSeek (measured 3–5 times faster) was never tried because Gemini won every tie.
 - `LLM_SPIKE_PROVIDER` and the single-provider reply streamer are removed; replies come from the router.
 - The default call voice is Google `en-US-Chirp3-HD-Leda`, chosen in browser listening tests over Amazon and ElevenLabs voices.
