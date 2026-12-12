@@ -1,0 +1,119 @@
+# Render blueprint for the WarmCall Voice web service.
+# Values marked `sync: false` are entered by the owner in the Render dashboard.
+# Render provides PORT itself.
+services:
+  - type: web
+    name: warmcall-voice
+    runtime: node
+    region: virginia
+    plan: starter
+    buildCommand: npm ci && npm run build
+    startCommand: npm start
+    healthCheckPath: /health
+    disk:
+      name: warmcall-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: DATABASE_PATH
+        value: /var/data/warmcall.sqlite
+      - key: PUBLIC_BASE_URL
+        sync: false
+      - key: ADMIN_TOKEN
+        sync: false
+      - key: TWILIO_ACCOUNT_SID
+        sync: false
+      - key: TWILIO_AUTH_TOKEN
+        sync: false
+      - key: TWILIO_API_KEY_SID
+        sync: false
+      - key: TWILIO_API_KEY_SECRET
+        sync: false
+      - key: TWILIO_PHONE_NUMBER
+        sync: false
+      - key: TWILIO_TWIML_APP_SID
+        sync: false
+      - key: TWILIO_BUDGET_USD
+        sync: false
+      - key: TWILIO_OUTBOUND_STOP_REMAINING_USD
+        sync: false
+      - key: TWILIO_BALANCE_AT_START_USD
+        sync: false
+      - key: TWILIO_BALANCE_OVERRIDE_USD
+        sync: false
+      - key: GUEST_CALLBACK_DAILY_CAP
+        sync: false
+      - key: OUTBOUND_CALLS_ENABLED
+        sync: false
+      - key: SCHEDULER_TICK_S
+        sync: false
+      - key: OUTBOUND_RETRY_DELAY_S
+        sync: false
+      - key: OUTBOUND_MAX_RETRIES
+        sync: false
+      - key: CALL_WRAP_UP_S
+        sync: false
+      - key: CALL_MAX_S
+        sync: false
+      - key: GUEST_CALL_WRAP_UP_S
+        sync: false
+      - key: GUEST_CALL_MAX_S
+        sync: false
+      - key: HANDOFF_DIAL_TIMEOUT_S
+        sync: false
+      - key: GUEST_BROWSER_TOKENS_PER_IP_HOUR
+        sync: false
+      - key: GUEST_BROWSER_CALLS_DAILY_CAP
+        sync: false
+      - key: DEMO_RESIDENT_PHONE
+        sync: false
+      - key: RELAY_TTS_PROVIDER
+        sync: false
+      - key: RELAY_VOICE
+        sync: false
+      - key: RELAY_TRANSCRIPTION_PROVIDER
+        sync: false
+      - key: RELAY_LANGUAGE
+        sync: false
+      - key: RELAY_SPEECH_MODEL
+        sync: false
+      - key: GEMINI_MODEL
+        sync: false
+      - key: OPENROUTER_MODEL
+        sync: false
+      - key: DEEPSEEK_MODEL
+        sync: false
+      - key: GOOGLE_GENERATIVE_AI_API_KEY
+        sync: false
+      - key: OPENROUTER_API_KEY
+        sync: false
+      - key: DEEPSEEK_API_KEY
+        sync: false
+      - key: DEEPSEEK_DAILY_SPEND_CAP_USD
+        sync: false
+      - key: LLM_HEDGE_MS
+        sync: false
+      - key: LLM_COOLDOWN_DEFAULT_S
+        sync: false
+      - key: LLM_TTFT_WINDOW
+        sync: false
+      - key: GEMINI_RPM
+        sync: false
+      - key: GEMINI_RPD
+        sync: false
+      - key: GEMINI_DAILY_RESERVE
+        sync: false
+      - key: OPENROUTER_RPD
+        sync: false
+      - key: DEEPSEEK_PRICE_INPUT_PER_M_USD
+        sync: false
+      - key: DEEPSEEK_PRICE_OUTPUT_PER_M_USD
+        sync: false
+      - key: TURNSTILE_SITE_KEY
+        sync: false
+      - key: TURNSTILE_SECRET_KEY
+        sync: false
+      - key: NGROK_DOMAIN
+        sync: false

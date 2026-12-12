@@ -3,6 +3,26 @@
  * Types only: the server and the web app both import this file, so it must not contain runtime code.
  */
 
+/** Why outbound calls are not allowed right now. */
+export type SpendPauseReason =
+  | 'outbound_disabled'
+  | 'start_balance_missing'
+  | 'balance_unknown'
+  | 'budget_reached';
+
+export interface SpendStatus {
+  outboundAllowed: boolean;
+  reason: SpendPauseReason | null;
+  /** Last known Twilio balance in USD, or null when it could not be read. */
+  balanceUsd: number | null;
+  /** Start balance minus current balance, or null when either is unknown. */
+  spentUsd: number | null;
+  /** Spend at which outbound calls stop: budget minus the reserve kept back. */
+  stopAtSpentUsd: number;
+  /** ISO time of the last balance read attempt, or null before the first one. */
+  lastCheckedAt: string | null;
+}
+
 export type PersonType = 'resident' | 'guest';
 export type CallDirection = 'inbound' | 'outbound';
 export type CallChannel = 'phone' | 'browser';
@@ -97,6 +117,8 @@ export interface OverviewResponse {
     twilioSpentUsd: number | null;
     twilioCeilingUsd: number;
     deepseekTodayUsd: number;
+    /** Why outbound calls are paused, or null while they are allowed. */
+    outboundPausedReason: SpendPauseReason | null;
   };
 }
 
@@ -267,6 +289,8 @@ export interface SettingsResponse {
   transcriptionModel: string;
   outboundEnabled: boolean;
   hedgeMs: number;
+  /** The spend guard's last decision. */
+  spend: SpendStatus;
   limits: Record<string, number>;
 }
 

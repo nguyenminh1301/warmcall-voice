@@ -45,6 +45,12 @@ export const configSchema = z.object({
     blankToUndefined,
     z.coerce.number().nonnegative().optional(),
   ),
+  // Development and demo override: replaces the Twilio balance read, so a low
+  // balance can be simulated without spending anything.
+  TWILIO_BALANCE_OVERRIDE_USD: z.preprocess(
+    blankToUndefined,
+    z.coerce.number().nonnegative().optional(),
+  ),
   GUEST_CALLBACK_DAILY_CAP: z.preprocess(
     blankToUndefined,
     z.coerce.number().int().nonnegative().default(10),

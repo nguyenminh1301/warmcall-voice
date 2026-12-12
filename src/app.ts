@@ -2,6 +2,7 @@ import { resolve } from 'node:path';
 import formbody from '@fastify/formbody';
 import websocket from '@fastify/websocket';
 import Fastify, { type FastifyInstance } from 'fastify';
+import { SpendGuard, type OutboundGate } from './calls/spend-guard.js';
 import { AdminAuth } from './api/admin-auth.js';
 import { GuestSessions } from './api/guest-sessions.js';
 import { loadConfig, type Config } from './config.js';
@@ -31,6 +32,8 @@ export interface BuildAppOptions {
   config?: Config;
   db?: Database;
   router?: ReplyRouter;
+  /** Outbound spend guard; defaults to one built from the config. */
+  guard?: OutboundGate;
 }
 
 /**
@@ -64,13 +67,14 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
   installEventBus(database, bus);
   const auth = new AdminAuth(config);
   const guestSessions = new GuestSessions();
+  const guard = options.guard ?? new SpendGuard({ config, log: app.log });
 
   registerTwimlRoutes(app, config, database, guestSessions);
   registerVoiceTokenRoute(app, config, auth);
   registerGuestVoiceTokenRoute(app, config, { db: database, sessions: guestSessions });
   registerCallPageRoute(app);
   registerCallStatusRoute(app, { config, db: database });
-  registerCallbackRequestRoute(app, { config, db: database });
+  registerCallbackRequestRoute(app, { config, db: database, guard });
   registerPeopleRoutes(app, { config, db: database, auth });
   const router =
     options.router ??
@@ -94,10 +98,11 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
       log: (event, data) => app.log.info({ event, ...data }, event),
     });
   registerAdminSessionRoutes(app, auth);
-  registerPeopleDetailRoutes(app, { config, db: database, auth });
+  registerPeopleDetailRoutes(app, { config, db: database, auth, guard });
   registerEventsRoute(app, { bus, auth });
   registerDashboardRoutes(app, {
     config,
+    guard,
     db: database,
     auth,
     ...('snapshot' in router && typeof router.snapshot === 'function'

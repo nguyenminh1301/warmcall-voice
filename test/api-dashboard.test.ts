@@ -25,6 +25,7 @@ import type {
 } from '../src/shared/api-types.js';
 import { ProviderHealth } from '../src/llm/router/health.js';
 import { LlmRouter } from '../src/llm/router/router.js';
+import { fixedGuard } from './spend-fakes.js';
 import type { ProviderEntry } from '../src/llm/router/types.js';
 
 const ADMIN_TOKEN = 'admin-secret-value';
@@ -40,7 +41,11 @@ describe('dashboard API', () => {
   let residentCallId: number;
 
   function start(env: Record<string, string> = {}, router?: LlmRouter): void {
-    app = buildApp({ config: loadConfig({ ADMIN_TOKEN, ...env }), db, ...(router ? { router } : {}) });
+    app = buildApp({
+      config: loadConfig({ ADMIN_TOKEN, ...env }),
+      db,
+      guard: fixedGuard(env.OUTBOUND_CALLS_ENABLED === 'true'),
+      ...(router ? { router } : {}) });
   }
 
   beforeEach(() => {
@@ -328,7 +333,12 @@ describe('dashboard API', () => {
       expect(overview.liveCalls.map((call) => call.id)).toEqual([residentCallId]);
       expect(overview.recentCalls).toHaveLength(6);
       expect(overview.recentCalls.find((call) => call.id === guestCallId)?.summary).toBeNull();
-      expect(overview.spend).toEqual({ twilioSpentUsd: null, twilioCeilingUsd: 20, deepseekTodayUsd: 0.03 });
+      expect(overview.spend).toEqual({
+        twilioSpentUsd: 20,
+        twilioCeilingUsd: 20,
+        deepseekTodayUsd: 0.03,
+        outboundPausedReason: 'budget_reached',
+      });
       expect(overview.alerts.length).toBeLessThanOrEqual(5);
     });
   });

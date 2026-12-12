@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { fixedGuard } from './spend-fakes.js';
 import { quietHoursDeferral, runSchedulerTick, startScheduler } from '../src/calls/scheduler.js';
 import type { Dialer, PlaceCallInput } from '../src/calls/dialer.js';
 import { loadConfig } from '../src/config.js';
@@ -40,24 +41,33 @@ const noon = new Date('2026-06-10T16:00:00.000Z'); // 12:00 in New York
 
 function setup(env: Record<string, string> = enabled) {
   const db = openDatabase(':memory:');
-  return { db, dialer: fakeDialer(), config: loadConfig(env) };
+  return { db, dialer: fakeDialer(), guard: fixedGuard(), config: loadConfig(env) };
 }
 
 describe('runSchedulerTick', () => {
-  it('does nothing when outbound calls are disabled', async () => {
-    const { db, dialer, config } = setup({});
+  it('leaves due calls pending while the spend guard has outbound paused', async () => {
+    const { db, dialer, config } = setup();
     const personId = addResident(db, '+14155550100');
     const id = insertScheduledCall(db, { personId, dueAt: noon, reason: 'x', source: 'default' });
-    await runSchedulerTick({ db, dialer, config, now: noon, log });
+    await runSchedulerTick({ db, dialer, guard: fixedGuard(false), config, now: noon, log });
+    expect(dialer.calls).toEqual([]);
+    expect(getScheduledCall(db, id)?.status).toBe('pending');
+  });
+
+  it('does nothing when outbound calls are disabled', async () => {
+    const { db, dialer, guard, config } = setup({});
+    const personId = addResident(db, '+14155550100');
+    const id = insertScheduledCall(db, { personId, dueAt: noon, reason: 'x', source: 'default' });
+    await runSchedulerTick({ db, dialer, guard, config, now: noon, log });
     expect(dialer.calls).toEqual([]);
     expect(getScheduledCall(db, id)?.status).toBe('pending');
   });
 
   it('dials a resident with the call limit plus a minute', async () => {
-    const { db, dialer, config } = setup();
+    const { db, dialer, guard, config } = setup();
     const personId = addResident(db, '+14155550100');
     const id = insertScheduledCall(db, { personId, dueAt: noon, reason: 'x', source: 'default' });
-    await runSchedulerTick({ db, dialer, config, now: noon, log });
+    await runSchedulerTick({ db, dialer, guard, config, now: noon, log });
     expect(dialer.calls).toEqual([
       { to: '+14155550100', scheduledCallId: id, timeLimitS: config.CALL_MAX_S + 60 },
     ]);
@@ -66,7 +76,7 @@ describe('runSchedulerTick', () => {
   });
 
   it('ignores calls that are not due yet', async () => {
-    const { db, dialer, config } = setup();
+    const { db, dialer, guard, config } = setup();
     const personId = addResident(db, '+14155550100');
     insertScheduledCall(db, {
       personId,
@@ -74,21 +84,21 @@ describe('runSchedulerTick', () => {
       reason: 'x',
       source: 'default',
     });
-    await runSchedulerTick({ db, dialer, config, now: noon, log });
+    await runSchedulerTick({ db, dialer, guard, config, now: noon, log });
     expect(dialer.calls).toEqual([]);
   });
 
   it('cancels a call for a person without a phone', async () => {
-    const { db, dialer, config } = setup();
+    const { db, dialer, guard, config } = setup();
     const personId = addResident(db, null);
     const id = insertScheduledCall(db, { personId, dueAt: noon, reason: 'x', source: 'default' });
-    await runSchedulerTick({ db, dialer, config, now: noon, log });
+    await runSchedulerTick({ db, dialer, guard, config, now: noon, log });
     expect(dialer.calls).toEqual([]);
     expect(getScheduledCall(db, id)).toMatchObject({ status: 'cancelled', lastStatus: 'no_phone' });
   });
 
   it('cancels a guest call to a number that fails the callback policy', async () => {
-    const { db, dialer, config } = setup();
+    const { db, dialer, guard, config } = setup();
     const guest = createGuest(db, { phoneE164: '+447700900123', now: noon });
     const id = insertScheduledCall(db, {
       personId: guest.id,
@@ -96,27 +106,27 @@ describe('runSchedulerTick', () => {
       reason: 'x',
       source: 'judge',
     });
-    await runSchedulerTick({ db, dialer, config, now: noon, log });
+    await runSchedulerTick({ db, dialer, guard, config, now: noon, log });
     expect(dialer.calls).toEqual([]);
     expect(getScheduledCall(db, id)?.status).toBe('cancelled');
   });
 
   it('dials a guest with the guest call limit', async () => {
-    const { db, dialer, config } = setup();
+    const { db, dialer, guard, config } = setup();
     const guest = createGuest(db, { phoneE164: '+14155550123', now: noon });
     insertScheduledCall(db, { personId: guest.id, dueAt: noon, reason: 'x', source: 'judge' });
-    await runSchedulerTick({ db, dialer, config, now: noon, log });
+    await runSchedulerTick({ db, dialer, guard, config, now: noon, log });
     expect(dialer.calls[0]?.timeLimitS).toBe(config.GUEST_CALL_MAX_S);
   });
 
   it('defers default calls in quiet hours but dials manual, agent and judge calls', async () => {
-    const { db, dialer, config } = setup();
+    const { db, dialer, guard, config } = setup();
     const night = new Date('2026-06-11T02:30:00.000Z'); // 22:30 in New York
     const personId = addResident(db, '+14155550100');
     const ids = (['default', 'manual', 'agent', 'judge'] as const).map((source) =>
       insertScheduledCall(db, { personId, dueAt: night, reason: source, source }),
     );
-    await runSchedulerTick({ db, dialer, config, now: night, log });
+    await runSchedulerTick({ db, dialer, guard, config, now: night, log });
 
     expect(dialer.calls.map((c) => c.scheduledCallId)).toEqual([ids[1], ids[2], ids[3]]);
     for (const id of [ids[0] as number]) {
@@ -127,16 +137,16 @@ describe('runSchedulerTick', () => {
   });
 
   it('marks a call failed when the dialer throws', async () => {
-    const { db, config } = setup();
+    const { db, guard, config } = setup();
     const personId = addResident(db, '+14155550100');
     const id = insertScheduledCall(db, { personId, dueAt: noon, reason: 'x', source: 'default' });
     const dialer: Dialer = { placeCall: () => Promise.reject(new Error('boom')) };
-    await runSchedulerTick({ db, dialer, config, now: noon, log });
+    await runSchedulerTick({ db, dialer, guard, config, now: noon, log });
     expect(getScheduledCall(db, id)).toMatchObject({ status: 'failed', lastStatus: 'dial_error: boom' });
   });
 
   it('never logs a full phone number', async () => {
-    const { db, dialer, config } = setup();
+    const { db, dialer, guard, config } = setup();
     const lines: string[] = [];
     const capture = {
       info: (d: object, m: string) => lines.push(JSON.stringify([d, m])),
@@ -144,7 +154,7 @@ describe('runSchedulerTick', () => {
     };
     const personId = addResident(db, '+14155550100');
     insertScheduledCall(db, { personId, dueAt: noon, reason: 'x', source: 'default' });
-    await runSchedulerTick({ db, dialer, config, now: noon, log: capture });
+    await runSchedulerTick({ db, dialer, guard, config, now: noon, log: capture });
     expect(lines.length).toBeGreaterThan(0);
     expect(lines.join('')).not.toContain('4155550100');
   });
@@ -167,7 +177,7 @@ describe('startScheduler', () => {
   it('ticks on the interval, skips overlapping ticks and stops', async () => {
     vi.useFakeTimers();
     try {
-      const { db, config } = setup();
+      const { db, guard, config } = setup();
       const personId = addResident(db, '+14155550100');
       insertScheduledCall(db, { personId, dueAt: new Date(0), reason: 'x', source: 'agent' });
       let release: () => void = () => undefined;
@@ -178,7 +188,7 @@ describe('startScheduler', () => {
           }),
       );
       const stop = startScheduler(
-        { db, dialer: { placeCall }, config, log, clock: () => noon },
+        { db, dialer: { placeCall }, guard, config, log, clock: () => noon },
         1,
       );
       await vi.advanceTimersByTimeAsync(3000);

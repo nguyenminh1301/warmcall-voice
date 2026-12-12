@@ -1,8 +1,8 @@
 import { useApi } from '../../api/client';
-import type { HourlyTtft, ModelsResponse, ProviderSnapshot, RecentLlmRequest } from '@shared/api-types';
-import { EmptyState, StatCard, StatusPill, Table, type TableColumn } from '../../components';
+import type { HourlyTtft, ModelsResponse, OverviewResponse, ProviderSnapshot, RecentLlmRequest } from '@shared/api-types';
+import { Banner, EmptyState, StatCard, StatusPill, Table, type TableColumn } from '../../components';
 import { PageHeader, Panel, QueryState } from '../../components/app';
-import { formatMs, formatTime, formatUsd } from './shared/format';
+import { formatMs, formatTime, formatUsd, pauseReasonLabel } from './shared/format';
 
 const SLOW_MS = 1000;
 
@@ -178,9 +178,14 @@ function Health({ data }: { data: ModelsResponse }) {
 
 export function ModelsPage() {
   const query = useApi<ModelsResponse>('/api/models');
+  const overview = useApi<OverviewResponse>('/api/overview');
+  const pausedReason = overview.data?.spend.outboundPausedReason ?? null;
   return (
     <>
       <PageHeader title="Model health" subtitle="How fast Wren answers and which model answered" />
+      {pausedReason !== null && pausedReason !== 'outbound_disabled' && (
+        <Banner tone="warning">Outbound calls are paused. {pauseReasonLabel(pausedReason)}. Inbound calls still work.</Banner>
+      )}
       <QueryState query={query} what="model health">
         {(data) => <Health data={data} />}
       </QueryState>

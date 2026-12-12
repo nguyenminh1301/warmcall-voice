@@ -110,4 +110,10 @@ describe('loadConfig', () => {
     expect(loadConfig({ LLM_HEDGE_MS: '250' }).LLM_HEDGE_MS).toBe(250);
     expect(() => loadConfig({ GEMINI_DAILY_RESERVE: '2' })).toThrow(/GEMINI_DAILY_RESERVE/);
   });
+
+  it('reads the optional balance override as a number and treats blank as unset', () => {
+    expect(loadConfig({}).TWILIO_BALANCE_OVERRIDE_USD).toBeUndefined();
+    expect(loadConfig({ TWILIO_BALANCE_OVERRIDE_USD: '' }).TWILIO_BALANCE_OVERRIDE_USD).toBeUndefined();
+    expect(loadConfig({ TWILIO_BALANCE_OVERRIDE_USD: '3.5' }).TWILIO_BALANCE_OVERRIDE_USD).toBe(3.5);
+  });
 });

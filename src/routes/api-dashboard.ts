@@ -15,6 +15,7 @@ import {
   type Viewer,
 } from '../api/queries.js';
 import { buildSchedule } from '../api/schedule.js';
+import type { OutboundGate } from '../calls/spend-guard.js';
 import type { Config } from '../config.js';
 import type { Database } from '../db/database.js';
 import type {
@@ -27,6 +28,8 @@ import type {
 
 export interface DashboardRouteDeps {
   config: Config;
+  /** Budget guard; its last decision feeds the paused flag and the spend figures. */
+  guard: OutboundGate;
   db: Database;
   auth: AdminAuth;
   /** Read-only provider status; absent for routers that have none (tests). */
@@ -47,7 +50,7 @@ function queryInt(value: unknown): number | undefined {
 
 /** Public configuration, the overview, calls, alerts, schedule, model health and settings. */
 export function registerDashboardRoutes(app: FastifyInstance, deps: DashboardRouteDeps): void {
-  const { config, db, auth } = deps;
+  const { config, db, auth, guard } = deps;
   const now = deps.now ?? (() => new Date());
   const viewerOf = (request: Parameters<AdminAuth['isAdmin']>[0], viewKey?: string): Viewer => ({
     admin: auth.isAdmin(request),
@@ -58,7 +61,7 @@ export function registerDashboardRoutes(app: FastifyInstance, deps: DashboardRou
     const resident = findDemoResident(db, config);
     return {
       phoneNumber: config.TWILIO_PHONE_NUMBER ?? null,
-      callbacksPaused: !config.OUTBOUND_CALLS_ENABLED,
+      callbacksPaused: !guard.status().outboundAllowed,
       turnstileSiteKey: config.TURNSTILE_SITE_KEY ?? null,
       demoResident: resident ? { id: resident.id, preferredName: resident.preferredName } : null,
     };
@@ -90,10 +93,10 @@ export function registerDashboardRoutes(app: FastifyInstance, deps: DashboardRou
       upcoming: buildSchedule(db, at, 7, viewer).slice(0, 6),
       recentCalls: listCalls(db, { limit: 6 }, viewer),
       spend: {
-        // Phase 6 reads the real balance from Twilio.
-        twilioSpentUsd: null,
+        twilioSpentUsd: guard.status().spentUsd,
         twilioCeilingUsd: config.TWILIO_BUDGET_USD,
         deepseekTodayUsd: deepseekSpentToday(db, at),
+        outboundPausedReason: guard.status().reason,
       },
     };
   });
@@ -179,6 +182,7 @@ export function registerDashboardRoutes(app: FastifyInstance, deps: DashboardRou
       transcriptionModel: config.RELAY_SPEECH_MODEL,
       outboundEnabled: config.OUTBOUND_CALLS_ENABLED,
       hedgeMs: config.LLM_HEDGE_MS,
+      spend: guard.status(),
       limits: {
         callWrapUpS: config.CALL_WRAP_UP_S,
         callMaxS: config.CALL_MAX_S,

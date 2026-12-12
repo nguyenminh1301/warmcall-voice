@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import type { AdminAuth } from '../api/admin-auth.js';
 import { listAlerts, listCalls, maskPhone } from '../api/queries.js';
 import { buildSchedule } from '../api/schedule.js';
+import type { OutboundGate } from '../calls/spend-guard.js';
 import type { Config } from '../config.js';
 import { insertScheduledCall } from '../db/calls.js';
 import type { Database } from '../db/database.js';
@@ -15,6 +16,8 @@ import type {
 
 export interface PeopleDetailDeps {
   config: Config;
+  /** Budget guard; outbound calls are refused while it is paused. */
+  guard: OutboundGate;
   db: Database;
   auth: AdminAuth;
   now?: () => Date;
@@ -27,7 +30,7 @@ const MAX_ITEM_LENGTH = 300;
 
 /** Person detail, memory edits and "Call now". Guests are visible to admins only. */
 export function registerPeopleDetailRoutes(app: FastifyInstance, deps: PeopleDetailDeps): void {
-  const { config, db, auth } = deps;
+  const { db, auth, guard } = deps;
   const now = deps.now ?? (() => new Date());
 
   app.get<{ Params: { id: string } }>('/api/people/:id', (request, reply) => {
@@ -108,12 +111,12 @@ export function registerPeopleDetailRoutes(app: FastifyInstance, deps: PeopleDet
     return memory;
   });
 
-  app.post<{ Params: { id: string } }>('/api/people/:id/call-now', (request, reply) => {
+  app.post<{ Params: { id: string } }>('/api/people/:id/call-now', async (request, reply) => {
     if (!auth.require(request, reply)) return reply;
     const person = ID.test(request.params.id) ? getPerson(db, Number(request.params.id)) : undefined;
     if (!person || person.type !== 'resident') return reply.code(404).send({ error: 'not found' });
     if (!person.phoneE164) return reply.code(422).send({ error: 'no_phone' });
-    if (!config.OUTBOUND_CALLS_ENABLED) return reply.code(409).send({ error: 'callbacks_paused' });
+    if (!(await guard.outboundAllowed())) return reply.code(409).send({ error: 'callbacks_paused' });
     const at = now();
     const scheduledCallId = insertScheduledCall(db, {
       personId: person.id,
