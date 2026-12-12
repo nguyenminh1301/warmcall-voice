@@ -25,12 +25,40 @@ function tomorrowIn(now: Date, timezone: string): string {
   return new Date(Date.UTC(year, month - 1, day) + DAY_MS).toISOString().slice(0, 10);
 }
 
+const STOP_WORDS = new Set([
+  'a', 'an', 'the', 'to', 'of', 'and', 'or', 'for', 'on', 'in', 'at', 'is', 'are', 'be', 'been',
+  'her', 'his', 'their', 'she', 'he', 'they', 'it', 'that', 'this', 'with', 'about', 'once', 'need', 'needs',
+]);
+
+/** Content words with simple suffixes dropped, so "moving" and "move" compare equal. */
+function keywords(text: string): Set<string> {
+  const words = text.toLowerCase().match(/[a-z0-9]+/g) ?? [];
+  return new Set(
+    words
+      .filter((word) => !STOP_WORDS.has(word))
+      .map((word) => word.replace(/(ing|ed|es|s|e)$/, '') || word),
+  );
+}
+
+/**
+ * True when two open items say the same thing in different words. The model often
+ * rewrites an existing item instead of leaving it alone, which would list it twice.
+ */
+export function sameOpenItem(a: string, b: string): boolean {
+  const left = keywords(a);
+  const right = keywords(b);
+  if (left.size === 0 || right.size === 0) return squash(a) === squash(b);
+  let shared = 0;
+  for (const word of left) if (right.has(word)) shared += 1;
+  return shared / Math.min(left.size, right.size) >= 0.75;
+}
+
 function mergeOpenItems(existing: string[], add: string[], close: string[]): string[] {
   const closed = new Set(close);
   const merged: string[] = [];
   for (const item of [...existing.filter((entry) => !closed.has(entry)), ...add]) {
     const text = item.trim();
-    if (text !== '' && !merged.includes(text)) merged.push(text);
+    if (text !== '' && !merged.some((kept) => sameOpenItem(kept, text))) merged.push(text);
   }
   return merged.slice(-MAX_OPEN_ITEMS);
 }

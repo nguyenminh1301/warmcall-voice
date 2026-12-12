@@ -4,7 +4,7 @@ import { openDatabase, type Database } from '../src/db/database.js';
 import { createGuest } from '../src/db/guests.js';
 import { getMemory } from '../src/db/people.js';
 import { seedIfEmpty } from '../src/db/seed.js';
-import { applyPostCall } from '../src/postcall/apply.js';
+import { applyPostCall, sameOpenItem } from '../src/postcall/apply.js';
 import type { PostCall } from '../src/postcall/extraction.js';
 import { VALID } from './postcall-fixtures.js';
 
@@ -173,3 +173,16 @@ describe('applyPostCall', () => {
     expect(count?.n).toBe(1);
   });
 });
+
+describe('sameOpenItem', () => {
+  it.each([
+    ['Tomato seedlings need moving outside once the weather warms', 'Tomato seedlings to move outside once the weather warms', true],
+    ['Daughter Susan visiting on Saturday', "Susan's visit on Saturday", true],
+    ['Ask about knee pain', 'Ask about the knee surgery date', false],
+    ['Granddaughter Lily visiting on Friday', 'Lily (granddaughter) visiting Friday', true],
+    ['Knee pain for 3 days', 'Medication refill due Monday', false],
+  ])('%j vs %j -> %s', (a, b, expected) => {
+    expect(sameOpenItem(a, b)).toBe(expected);
+  });
+});
+

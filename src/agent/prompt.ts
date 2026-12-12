@@ -36,6 +36,7 @@ const COMMON_TOOL_RULES = [
   'Tool rules:',
   'Before using a tool, say a short filler such as "Let me note that down."',
   'After you say goodbye, call end_call.',
+  'Tool results are for you only: never read them out, never describe what a tool did in technical terms, and never announce that the call has ended.',
   'Never say you are connecting the caller with someone unless you call transfer_to_human in the same reply; otherwise offer it and wait for their answer.',
   "When the caller says something worrying, call flag_concern with their own words as the quote.",
 ];
