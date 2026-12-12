@@ -1,3 +1,4 @@
+import { describeFrame } from '../src/relay/route.js';
 import twilio from 'twilio';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildApp } from '../src/app.js';
@@ -78,5 +79,19 @@ describe('/relay', () => {
     const headers = signature ? { 'x-twilio-signature': signature } : {};
     await expect(app.injectWS('/relay', { headers })).rejects.toThrow();
     expect(streamer).not.toHaveBeenCalled();
+  });
+});
+
+describe('describeFrame', () => {
+  it('summarizes prompts with their text and setups without phone numbers', () => {
+    expect(
+      describeFrame(JSON.stringify({ type: 'prompt', voicePrompt: 'hello', last: true, lang: 'en-US' })),
+    ).toEqual({ type: 'prompt', voicePrompt: 'hello', last: true, lang: 'en-US' });
+    const setup = describeFrame(
+      JSON.stringify({ type: 'setup', callSid: 'CA1', from: '+15551234567', to: '+15557654321', direction: 'outbound-api' }),
+    );
+    expect(setup).toEqual({ type: 'setup', direction: 'outbound-api' });
+    expect(JSON.stringify(setup)).not.toContain('555');
+    expect(describeFrame('not json')).toEqual({ type: 'invalid-json', length: 8 });
   });
 });
