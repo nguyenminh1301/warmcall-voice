@@ -1,15 +1,18 @@
 /* Layout of the care-team app shell and the public shell. Colours and spacing come from tokens.css. */
 .app-shell {
   min-height: 100vh;
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: 232px minmax(0, 1fr);
   font-family: var(--font-sans);
   color: var(--ink);
 }
 
 .app-sidebar {
-  flex: 1 1 232px;
-  max-width: 100%;
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  overflow-y: auto;
+  min-width: 0;
   background: var(--surface-subtle);
   border-right: 1px solid var(--line);
   padding: 18px 14px;
@@ -45,6 +48,7 @@
   min-height: 40px;
   padding: 0 10px;
   border-radius: 12px;
+  position: relative;
   color: var(--ink);
   text-decoration: none;
   font-size: 14px;
@@ -75,19 +79,52 @@
 }
 
 .app-main-column {
-  flex: 999 1 600px;
   min-width: 0;
   display: flex;
   flex-direction: column;
 }
 
 .app-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background: var(--surface);
   height: 60px;
   border-bottom: 1px solid var(--line);
   padding: 0 28px;
   display: flex;
   align-items: center;
   gap: 14px;
+}
+
+.app-topbar .wc-icon-btn {
+  width: 40px;
+  height: 40px;
+  flex: none;
+}
+
+.app-topbar-logo {
+  display: none;
+  align-items: center;
+  min-height: 40px;
+}
+
+.app-topbar-logo img {
+  display: block;
+  width: 112px;
+  height: auto;
+}
+
+.app-topbar-title {
+  font-size: 14px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.app-scrim {
+  display: none;
 }
 
 .app-topbar-divider {
@@ -101,7 +138,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 38px;
+  height: 40px;
   width: 260px;
   max-width: 40%;
   padding: 0 12px;
@@ -129,7 +166,7 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  height: 38px;
+  height: 40px;
   padding: 0 14px;
   border-radius: var(--radius-full);
   background: var(--surface-muted);
@@ -145,7 +182,7 @@
   flex-direction: column;
   gap: 20px;
   width: 100%;
-  max-width: 1280px;
+  min-width: 0;
 }
 
 .app-page-title {
@@ -153,6 +190,192 @@
   font-size: 28px;
   line-height: 34px;
   font-weight: 400;
+}
+
+/* Touch targets: at least 40px inside the app. */
+.app-shell .wc-btn-sm,
+.app-shell .wc-chip,
+.app-shell .wc-seg button {
+  min-height: 40px;
+}
+
+.app-shell .wc-chip {
+  height: auto;
+}
+
+.app-shell .ap-link,
+.app-shell .ap-person-name {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+}
+
+/* Wide screens: the page fills the window. Only long text blocks keep a readable measure (.ap-p, .ap-sub). */
+.ap-p,
+.ap-sub {
+  max-width: 80ch;
+}
+
+/* Collapsed icon rail (desktop). */
+.app-shell.is-collapsed {
+  grid-template-columns: 68px minmax(0, 1fr);
+}
+
+.is-collapsed .app-sidebar {
+  padding: 18px 10px;
+  align-items: center;
+}
+
+.is-collapsed .app-brand,
+.is-collapsed .app-nav-group,
+.is-collapsed .app-sidebar-note,
+.is-collapsed .app-sidebar-user {
+  display: none;
+}
+
+.is-collapsed .app-nav-link {
+  width: 44px;
+  justify-content: center;
+  padding: 0;
+}
+
+.is-collapsed .app-nav-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.is-collapsed .app-nav-link .wc-count {
+  position: absolute;
+  top: 2px;
+  right: 0;
+  transform: scale(0.85);
+}
+
+.is-collapsed .app-sidebar-foot {
+  padding-top: 8px;
+}
+
+.is-collapsed .app-sidebar-foot > div {
+  padding: 10px 0;
+}
+
+/* Below 1024px the sidebar is an overlay drawer opened from the top bar. */
+@media (max-width: 1023.98px) {
+  .app-shell,
+  .app-shell.is-collapsed {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .app-sidebar,
+  .is-collapsed .app-sidebar {
+    position: fixed;
+    z-index: 40;
+    inset: 0 auto 0 0;
+    width: min(300px, 86vw);
+    height: 100dvh;
+    padding: 18px 14px;
+    align-items: stretch;
+    box-shadow: var(--shadow-card);
+    transform: translateX(-100%);
+    visibility: hidden;
+    transition:
+      transform 0.2s ease,
+      visibility 0s linear 0.2s;
+  }
+
+  .is-drawer-open .app-sidebar {
+    transform: none;
+    visibility: visible;
+    transition:
+      transform 0.2s ease,
+      visibility 0s;
+  }
+
+  .is-collapsed .app-brand,
+  .is-collapsed .app-nav-group,
+  .is-collapsed .app-sidebar-note,
+  .is-collapsed .app-sidebar-user {
+    display: revert;
+  }
+
+  .is-collapsed .app-nav-link {
+    width: auto;
+    justify-content: flex-start;
+    padding: 0 10px;
+  }
+
+  .is-collapsed .app-nav-label {
+    position: static;
+    width: auto;
+    height: auto;
+    clip-path: none;
+  }
+
+  .is-collapsed .app-nav-link .wc-count {
+    position: static;
+    transform: none;
+  }
+
+  .app-nav-link {
+    min-height: 44px;
+  }
+
+  .app-scrim {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 30;
+    background: rgb(31 25 21 / 45%);
+  }
+
+  .app-topbar {
+    padding: 0 16px;
+  }
+
+  .app-topbar-logo {
+    display: inline-flex;
+  }
+
+  .app-topbar-divider {
+    display: none;
+  }
+
+  .app-main {
+    padding: 20px 16px 32px;
+  }
+}
+
+@media (max-width: 639.98px) {
+  .app-search,
+  .app-top-org,
+  .app-topbar-title {
+    display: none;
+  }
+
+  .app-topbar {
+    gap: 10px;
+  }
+
+  .app-topbar .app-top-chip:last-child,
+  .app-topbar > .wc-pill {
+    margin-left: auto;
+  }
+
+  .app-page-title {
+    font-size: 24px;
+    line-height: 30px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-sidebar,
+  .is-drawer-open .app-sidebar {
+    transition: none;
+  }
 }
 
 .public-shell {
@@ -166,25 +389,34 @@
   margin: 18px auto 0;
   width: calc(100% - 36px);
   max-width: 1180px;
-  display: flex;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
   align-items: center;
   gap: 8px;
-  flex-wrap: wrap;
   padding: 8px 8px 8px 20px;
   border-radius: var(--radius-full);
   background: var(--ink);
   border: 1px solid rgb(255 255 255 / 14%);
 }
 
+.public-nav-links {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
 .public-nav a {
   color: var(--on-ink);
   text-decoration: none;
   font-size: 14px;
-  padding: 8px 10px;
+  min-height: 48px;
+  padding: 0 10px;
+  display: inline-flex;
+  align-items: center;
 }
 
 .public-nav .public-logo {
-  margin: 0 auto;
   padding: 0;
   display: inline-flex;
 }
@@ -194,15 +426,101 @@
   height: auto;
 }
 
+.public-open-short {
+  display: none;
+}
+
 .public-nav .public-open {
+  justify-self: end;
   background: var(--on-ink);
   color: var(--ink);
   border-radius: var(--radius-full);
-  min-height: 40px;
+  min-height: 48px;
   padding: 0 22px;
   display: inline-flex;
   align-items: center;
   font-weight: 500;
+  white-space: nowrap;
+}
+
+.public-menu-btn {
+  display: none;
+  min-height: 48px;
+  padding: 0 16px;
+  border: 1px solid rgb(255 255 255 / 30%);
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--on-ink);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.public-shell .wc-btn {
+  min-height: 48px;
+}
+
+@media (max-width: 719.98px) {
+  .public-nav {
+    grid-template-columns: auto 1fr auto;
+    padding: 8px;
+    gap: 8px;
+  }
+
+  .public-menu-btn {
+    display: inline-flex;
+    align-items: center;
+    order: 1;
+  }
+
+  .public-nav .public-logo {
+    order: 2;
+    justify-self: center;
+  }
+
+  .public-nav .public-logo img {
+    width: 112px;
+  }
+
+  .public-nav .public-open {
+    order: 3;
+    padding: 0 16px;
+  }
+
+  /* The full label overflows the pill on phones; the short one fits. */
+  .public-open-long {
+    display: none;
+  }
+
+  .public-open-short {
+    display: inline;
+  }
+
+  .public-nav-links {
+    display: none;
+    order: 4;
+    grid-column: 1 / -1;
+    flex-direction: column;
+    align-items: stretch;
+    padding: 4px 8px 8px;
+    border-top: 1px solid rgb(255 255 255 / 14%);
+  }
+
+  .public-nav.is-open {
+    border-radius: 28px;
+  }
+
+  .public-nav.is-open .public-nav-links {
+    display: flex;
+  }
+
+  .public-main {
+    padding: 24px 16px;
+  }
+
+  .public-footer {
+    padding: 16px 16px 28px;
+  }
 }
 
 .public-main {

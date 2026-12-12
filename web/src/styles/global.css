@@ -64,3 +64,10 @@ textarea:focus-visible,
     scroll-behavior: auto !important;
   }
 }
+
+/* Fixed minimum widths in the component bundle must never push a narrow page wider than the screen. */
+.wc-field,
+.wc-search,
+.wc-stat {
+  max-width: 100%;
+}
