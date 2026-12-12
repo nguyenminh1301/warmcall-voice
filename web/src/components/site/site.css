@@ -50,14 +50,6 @@
   }
 }
 
-@keyframes sx-nav-morph {
-  to {
-    background: rgb(31 25 21 / 78%);
-    color: #fff;
-    border-color: rgb(255 255 255 / 16%);
-    max-width: 900px;
-  }
-}
 
 @keyframes sx-footer-up {
   from {
@@ -89,27 +81,38 @@
   animation-range: entry 30% exit 0%;
 }
 
-/* Navigation: logo swap is always set up; the morph only runs when scroll animation is on. */
+/* Navigation: once the page is scrolled a little (class sx-scrolled on <html>), the bar narrows and turns dark
+   with a fixed-length transition, so the change is visible however fast the visitor scrolls. */
+.sx-nav {
+  transition:
+    max-width 0.6s cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 0.45s ease,
+    color 0.45s ease,
+    border-color 0.45s ease;
+}
+
+.sx-nav .sx-lg-dark,
+.sx-nav .sx-lg-light {
+  transition: opacity 0.45s ease;
+}
+
 .sx-nav .sx-lg-light {
   opacity: 0;
 }
 
-.sx-anim .sx-nav {
-  animation: sx-nav-morph linear both;
-  animation-timeline: scroll(root);
-  animation-range: 40px 260px;
+.sx-scrolled .sx-nav {
+  background: rgb(31 25 21 / 78%);
+  color: #fff;
+  border-color: rgb(255 255 255 / 16%);
+  max-width: 900px;
 }
 
-.sx-anim .sx-nav .sx-lg-dark {
-  animation: sx-fade linear reverse both;
-  animation-timeline: scroll(root);
-  animation-range: 40px 260px;
+.sx-scrolled .sx-nav .sx-lg-dark {
+  opacity: 0;
 }
 
-.sx-anim .sx-nav .sx-lg-light {
-  animation: sx-fade linear both;
-  animation-timeline: scroll(root);
-  animation-range: 40px 260px;
+.sx-scrolled .sx-nav .sx-lg-light {
+  opacity: 1;
 }
 
 /* Hero entrance and ambient motion. */
@@ -322,10 +325,7 @@
 @supports not (animation-timeline: view()) {
   .sx-anim .sx-rv,
   .sx-anim .sx-st,
-  .sx-anim .sx-fth,
-  .sx-anim .sx-nav,
-  .sx-anim .sx-nav .sx-lg-dark,
-  .sx-anim .sx-nav .sx-lg-light {
+  .sx-anim .sx-fth {
     animation: none;
   }
 }
@@ -342,13 +342,10 @@
     animation: none;
   }
 
-  .sx-anim .sx-nav {
-    animation: none;
-  }
-
-  .sx-anim .sx-nav .sx-lg-dark,
-  .sx-anim .sx-nav .sx-lg-light {
-    animation: none;
+  .sx-nav,
+  .sx-nav .sx-lg-dark,
+  .sx-nav .sx-lg-light {
+    transition: none;
   }
 
   .sx-menu-panel,
