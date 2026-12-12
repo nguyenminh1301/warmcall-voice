@@ -1,4 +1,5 @@
 @import '@fontsource-variable/dm-sans/wght.css';
+@layer theme, base, components, utilities;
 @import 'tailwindcss/theme.css' layer(theme);
 @import 'tailwindcss/utilities.css' layer(utilities);
 
@@ -47,12 +48,15 @@ p {
   font-weight: 400;
 }
 
-a {
-  color: var(--ink);
-}
+/* Layered so Tailwind colour utilities on links win over this default. */
+@layer base {
+  a {
+    color: var(--ink);
+  }
 
-a:hover {
-  color: #000;
+  a:hover {
+    color: #000;
+  }
 }
 
 button:focus-visible,
