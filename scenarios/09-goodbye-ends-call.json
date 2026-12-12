@@ -1,0 +1,15 @@
+{
+  "name": "09-goodbye-ends-call",
+  "description": "The caller says goodbye and the agent ends the call.",
+  "person": "Harold",
+  "direction": "outbound",
+  "purpose": "checkin",
+  "turns": [
+    {
+      "say": "I have to go now, talk tomorrow. Goodbye!",
+      "expect": {
+        "endsCall": true
+      }
+    }
+  ]
+}

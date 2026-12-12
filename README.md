@@ -77,6 +77,8 @@ npm run dev
 npm run fake-relay -- --person 1 --purpose checkin   # type a line to speak, /interrupt to cut the agent off, /quit to hang up
 ```
 
+Replay the scripted conversations in `scenarios/` against a free Gemini model (`--provider openrouter` for the other free provider; `--only <name>` runs one; `--delay-ms` keeps the free-tier rate limit): `npm run scenarios`.
+
 The same checks run in CI on every pull request.
 
 ## Documentation
