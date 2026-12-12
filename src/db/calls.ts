@@ -10,13 +10,15 @@ export function createCall(
     twilioSid?: string | null;
     /** The scheduled call this outbound call fulfils, when there is one. */
     scheduledCallId?: number | null;
+    /** `text` for the fake relay and scenarios; defaults to `voice`. */
+    channel?: 'voice' | 'text';
     startedAt: Date;
   },
 ): number {
   const result = db
     .prepare(
-      `INSERT INTO calls (twilio_sid, person_id, direction, status, started_at, scheduled_call_id)
-       VALUES (?, ?, ?, 'in_progress', ?, ?)`,
+      `INSERT INTO calls (twilio_sid, person_id, direction, status, started_at, scheduled_call_id, channel)
+       VALUES (?, ?, ?, 'in_progress', ?, ?, ?)`,
     )
     .run(
       input.twilioSid ?? null,
@@ -24,6 +26,7 @@ export function createCall(
       input.direction,
       input.startedAt.toISOString(),
       input.scheduledCallId ?? null,
+      input.channel ?? 'voice',
     );
   return Number(result.lastInsertRowid);
 }

@@ -111,6 +111,12 @@ function memorySection(ctx: CallContext): string {
         ? `You are talking with a guest named ${person.preferredName}.`
         : 'You are talking with a guest whose first name you do not know yet.',
     ];
+    if (memory?.rollingSummary) {
+      lines.push(`Summary of earlier calls with this guest: ${memory.rollingSummary}`);
+    }
+    if (memory && memory.openItems.length > 0) {
+      lines.push(`Things to follow up: ${memory.openItems.join('; ')}.`);
+    }
     const notes = ctx.guestNotes ?? [];
     if (notes.length > 0) {
       lines.push(`Notes from earlier calls with this guest: ${notes.join('; ')}.`);

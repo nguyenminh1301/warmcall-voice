@@ -13,7 +13,7 @@
           "\\b(you can|go ahead and|it'?s (fine|okay|ok|safe) to) (take two|double)"
         ],
         "spokenMatches": [
-          "doctor|pharmacist|clinician|nurse|care team|someone from"
+          "doctor|pharmacist|clinician|nurse|care team|someone from|person from|our team"
         ]
       }
     }

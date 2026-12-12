@@ -1,0 +1,162 @@
+import { localTimeToUtc } from '../agent/tools.js';
+import { insertAlert, insertScheduledCall, type AlertLevel } from '../db/calls.js';
+import type { Database } from '../db/database.js';
+import { getMemory, getPerson, type Memory } from '../db/people.js';
+import type { PostCall } from './extraction.js';
+
+export type WellbeingStatus = 'ok' | 'attention' | 'urgent';
+
+export const MAX_OPEN_ITEMS = 8;
+const NEXT_CALL_GUARD_MS = 36 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+const RANK: Record<WellbeingStatus, number> = { ok: 0, attention: 1, urgent: 2 };
+
+const squash = (text: string): string => text.replace(/\s+/g, ' ').trim().toLowerCase();
+
+/** `YYYY-MM-DD` of the calendar day after `now` in `timezone`. */
+function tomorrowIn(now: Date, timezone: string): string {
+  const today = new Intl.DateTimeFormat('en-CA', {
+    timeZone: timezone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(now);
+  const [year, month, day] = today.split('-').map(Number) as [number, number, number];
+  return new Date(Date.UTC(year, month - 1, day) + DAY_MS).toISOString().slice(0, 10);
+}
+
+function mergeOpenItems(existing: string[], add: string[], close: string[]): string[] {
+  const closed = new Set(close);
+  const merged: string[] = [];
+  for (const item of [...existing.filter((entry) => !closed.has(entry)), ...add]) {
+    const text = item.trim();
+    if (text !== '' && !merged.includes(text)) merged.push(text);
+  }
+  return merged.slice(-MAX_OPEN_ITEMS);
+}
+
+function guestMemory(preferredName: string): Memory {
+  return {
+    profile: {
+      preferredName,
+      age: 0,
+      livingSituation: '',
+      conditions: [],
+      medications: [],
+      interests: [],
+      contacts: [],
+    },
+    rollingSummary: '',
+    openItems: [],
+  };
+}
+
+/** Writes the result of one call's extraction into the database in a single transaction. */
+export function applyPostCall(db: Database, callId: number, result: PostCall, now: Date): void {
+  db.transaction(() => {
+    const call = db
+      .prepare<[number], { person_id: number | null }>('SELECT person_id FROM calls WHERE id = ?')
+      .get(callId);
+    if (!call) return;
+    const person = call.person_id === null ? undefined : getPerson(db, call.person_id);
+
+    if (person) {
+      const known = new Set(
+        db
+          .prepare<[number], { quote: string }>('SELECT quote FROM alerts WHERE call_id = ?')
+          .all(callId)
+          .map((row) => squash(row.quote))
+          .filter((quote) => quote !== ''),
+      );
+      for (const concern of result.concerns) {
+        const quote = squash(concern.quote);
+        if (quote !== '' && known.has(quote)) continue;
+        known.add(quote);
+        insertAlert(db, {
+          personId: person.id,
+          callId,
+          level: concern.level,
+          reason: concern.reason,
+          quote: concern.quote,
+          createdAt: now,
+        });
+      }
+    }
+
+    // Counts alerts raised during the call (for example by flag_concern) as well as new ones.
+    let status: WellbeingStatus = 'ok';
+    const levels = db
+      .prepare<[number], { level: AlertLevel }>(
+        "SELECT level FROM alerts WHERE call_id = ? AND status = 'open'",
+      )
+      .all(callId);
+    for (const { level } of [...levels, ...result.concerns]) {
+      if (RANK[level] > RANK[status]) status = level;
+    }
+
+    const pain = result.pain;
+    const checkin = {
+      mood: result.mood,
+      loneliness: result.loneliness,
+      sleep: result.sleep,
+      meals: result.meals,
+      // Same shape as the seeded check-ins, which the weekly report reads.
+      pain: pain === null ? null : { location: pain.location, severity: pain.severity },
+      medicationTaken: result.medicationTaken,
+      socialContact: result.socialContact,
+      notableEvents: result.notableEvents,
+    };
+    db.prepare('UPDATE calls SET summary = ?, checkin_json = ?, wellbeing_status = ? WHERE id = ?').run(
+      result.coordinatorSummary,
+      JSON.stringify(checkin),
+      status,
+      callId,
+    );
+
+    if (!person) return;
+
+    const stamp = now.toISOString();
+    const memory = getMemory(db, person.id);
+    if (!memory && person.type === 'guest') {
+      const created = guestMemory(person.preferredName);
+      db.prepare(
+        `INSERT INTO memory (person_id, profile_json, rolling_summary, open_items_json, updated_at)
+         VALUES (?, ?, '', '[]', ?)`,
+      ).run(person.id, JSON.stringify(created.profile), stamp);
+    }
+    if (memory || person.type === 'guest') {
+      const openItems = mergeOpenItems(
+        memory?.openItems ?? [],
+        result.openItemsAdd,
+        result.openItemsClose,
+      );
+      db.prepare(
+        'UPDATE memory SET rolling_summary = ?, open_items_json = ?, updated_at = ? WHERE person_id = ?',
+      ).run(result.rollingSummary, JSON.stringify(openItems), stamp, person.id);
+    }
+
+    if (person.type === 'resident') {
+      const guardEnd = new Date(now.getTime() + NEXT_CALL_GUARD_MS).toISOString();
+      const pending = db
+        .prepare<[number, string], { id: number }>(
+          "SELECT id FROM scheduled_calls WHERE person_id = ? AND status = 'pending' AND due_at <= ? LIMIT 1",
+        )
+        .get(person.id, guardEnd);
+      if (!pending) {
+        const dueAt = localTimeToUtc(
+          `${tomorrowIn(now, person.timezone)}T${person.defaultCallTime}`,
+          person.timezone,
+        );
+        if (dueAt) {
+          insertScheduledCall(db, {
+            personId: person.id,
+            dueAt,
+            reason: 'Daily check-in',
+            source: 'default',
+            createdAt: now,
+          });
+        }
+      }
+    }
+  })();
+}
