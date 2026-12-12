@@ -21,7 +21,7 @@ export function SiteFooter({ onCallMe }: { onCallMe: (phone: string) => void }) 
 
   return (
     <footer className="sx-ft relative mt-6">
-      <div className="sx-ftpin sticky top-0 overflow-hidden flex flex-col justify-center">
+      <div className="sx-ftpin sticky top-0 overflow-hidden flex flex-col justify-start pt-28 box-border">
         <img
           className="absolute inset-0 w-full h-full object-cover object-[62%_30%]"
           src="/brand/photos/footer-mug.webp"
