@@ -32,8 +32,8 @@ export function seedIfEmpty(
   );
   const insertPastCall = db.prepare(
     `INSERT INTO calls (person_id, direction, status, started_at, ended_at, duration_s,
-       outcome, summary, checkin_json)
-     VALUES (?, 'outbound', 'completed', ?, ?, ?, 'completed', ?, ?)`,
+       outcome, summary, checkin_json, wellbeing_status)
+     VALUES (?, 'outbound', ?, ?, ?, ?, ?, ?, ?, ?)`,
   );
 
   db.transaction(() => {
@@ -65,14 +65,19 @@ export function seedIfEmpty(
         const callId = Number(
           insertPastCall.run(
             personId,
+            call.status,
             started.toISOString(),
             ended.toISOString(),
             call.durationS,
-            call.summary,
-            JSON.stringify(call.checkin),
+            call.status,
+            call.summary ?? null,
+            call.checkin ? JSON.stringify(call.checkin) : null,
+            call.wellbeingStatus ?? null,
           ).lastInsertRowid,
         );
-        latestCallId ??= callId;
+        if (call.status === 'completed') {
+          latestCallId ??= callId;
+        }
       }
 
       for (const note of resident.notes) {
