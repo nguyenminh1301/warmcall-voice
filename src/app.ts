@@ -1,3 +1,4 @@
+import { resolve } from 'node:path';
 import formbody from '@fastify/formbody';
 import websocket from '@fastify/websocket';
 import Fastify, { type FastifyInstance } from 'fastify';
@@ -15,6 +16,7 @@ import { registerCallbackRequestRoute } from './routes/callback-request.js';
 import { registerPeopleRoutes } from './routes/people.js';
 import { registerTwimlRoutes } from './routes/twiml.js';
 import { registerGuestVoiceTokenRoute, registerVoiceTokenRoute } from './routes/voice-token.js';
+import { registerWebApp } from './routes/web.js';
 
 export interface BuildAppOptions {
   logger?: boolean;
@@ -83,6 +85,9 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
     registerRelayRoute(instance, { config, db: database, router });
     return Promise.resolve();
   });
+
+  // The web app comes last so API and webhook routes always win; dist/web sits next to dist/server.js.
+  registerWebApp(app, { distDir: resolve(import.meta.dirname, '..', 'dist', 'web') });
 
   return app;
 }
