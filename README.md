@@ -60,6 +60,8 @@ npm run dev
 curl http://localhost:3000/health   # {"status":"ok"}
 ```
 
+Run the web app with hot reload on port 5173 (proxies `/api` to the server on 3000): `npm run dev:web`.
+
 Check and build:
 
 ```bash
