@@ -51,7 +51,7 @@ In all flows Twilio plays the welcome greeting itself from the TwiML, so the cal
 3. The TwiML is a `<Connect action="/twiml/after-relay">` with `<ConversationRelay>` pointing at `wss://<host>/relay`.
 4. The relay `setup` frame creates (or, for a reconnect on the same Twilio call, continues) the call row.
 5. Each `prompt` frame runs the session turn loop (section 3). Residents must pass the identity check (`verify_identity`, birth year compared with a stored scrypt hash on the server) before the prompt includes any health detail or earlier call. Two failures lock the check for the call.
-6. The call ends by `end_call`, a mutual goodbye, the hard time limit, a handoff, or the caller hanging up. `finish()` closes the row and queues the post-call job.
+6. The call ends by `end_call`, a mutual goodbye, the hard time limit, a handoff, two unanswered silence checks, a fatal relay error, or the caller hanging up. `finish()` closes the row and queues the post-call job (section 3.1).
 
 Browser calls from the Try-it page use the same route. Their caller identity is `client:guest-…` and they are limited per day. A visitor can also talk as the demo resident, which is trusted and skips the identity check. `client:coordinator` never reaches the agent.
 
@@ -61,7 +61,9 @@ Browser calls from the Try-it page use the same route. Their caller identity is 
 2. It skips people without a phone and guest numbers outside the US and Canada, moves default check-ins out of quiet hours (21:00 to 06:00 in the person's timezone), and asks the spend guard whether outbound calling is allowed.
 3. The dialer creates the call with a time limit, a 30 s ring timeout, `url=/twiml/outbound?scheduledCallId=…` and a status callback.
 4. `/twiml/outbound` greets a resident for a check-in, or a guest for a callback, and returns the same ConversationRelay TwiML.
-5. `/twilio/status` records progress. For `no-answer`, `busy` and `failed` it schedules a retry after `OUTBOUND_RETRY_DELAY_S` up to `OUTBOUND_MAX_RETRIES`, then raises one "unreachable" alert.
+5. `/twilio/status` records progress. For `no-answer`, `busy`, `failed` and voicemail it schedules a retry after `OUTBOUND_RETRY_DELAY_S` up to `OUTBOUND_MAX_RETRIES`, then raises one "unreachable" alert.
+
+**Voicemail.** The dialer sets `machineDetection: DetectMessageEnd` with `asyncAmd: false`, so Twilio finishes machine detection before it requests `/twiml/outbound` and passes `AnsweredBy`. If it is `machine_end_beep`, `machine_end_silence`, `machine_end_other` or `fax`, the route does not start ConversationRelay. It stores `voicemail` as the scheduled call's last status and returns TwiML that says one fixed message and hangs up: a greeting by name, "Wren from Sunrise Care", that it will try again later, and no health words (guests hear it as a returned call). When the call then completes, `/twilio/status` sees the stored `voicemail` status and treats the outcome as unanswered: the same retry and "unreachable" alert as `no-answer`, not a finished check-in.
 
 ### 2.3 Guest callback
 
@@ -122,6 +124,20 @@ For each final `prompt` frame the session:
 7. Two failed replies in a row close the call with a fixed line, raise an alert and promise a callback. A single failure speaks "Sorry, I missed that."
 
 The prompt asks for short spoken replies (one or two sentences), no markdown and one question per turn. It forbids medical advice, diagnosis and medication changes.
+
+### 3.1 Error paths
+
+**Silence checks.** When `SILENCE_PROMPT_S` is above 0 (default 10; always off for text sessions), the session starts a timer each time the agent finishes speaking. It counts from the estimated end of the spoken line (`speechDelayMs`), so a long line is not counted as silence. Any caller activity (a partial or final prompt, filler, an interrupt, a DTMF digit) resets the unanswered count and restarts or stops the timer. If the timer fires while no reply is streaming:
+
+1. First check: "Are you still there?"
+2. Second check: "I'm still here whenever you're ready."
+3. A third expiry says a fixed goodbye ("I can't hear you, so I'll let you go for now...") and ends the call after it is spoken.
+
+So there are two checks and then the goodbye. The fixed lines are stored as assistant turns and never go through the model.
+
+**Hang-up mid-reply.** When the socket closes, the route calls `finish()`. It closes the session, which aborts the in-flight reply and stops every timer. The part of the reply already sent to Twilio is stored as an interrupted assistant turn, so the transcript shows what the caller could have heard. `finish()` is guarded by a flag, so a socket close and a failure path that both reach it end the call row, publish `call ended` and queue the post-call job only once.
+
+**Fatal relay errors.** Each `error` frame is logged and counted. If its description matches a fatal pattern (`fatal`, `unrecoverable`, `unauthorized`, `authentication`, `unsupported`, or an invalid voice, language or configuration), the session takes the same path as two failed replies: it speaks the fixed closing line, raises the agent-failure alert and ends the call. Other error frames are only counted and the call carries on.
 
 Tools: `schedule_call`, `add_note`, `flag_concern`, `transfer_to_human`, `verify_identity` and `end_call` for residents, plus `save_guest_details` and `schedule_guest_callback` for guests. Every call is stored as a `tool_events` row.
 
