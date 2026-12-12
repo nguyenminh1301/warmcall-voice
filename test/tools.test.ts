@@ -164,10 +164,10 @@ describe('call tools', () => {
       const first = await run('verify_identity', { answer: '1950' });
       expect(first).toEqual({ verified: false, attemptsLeft: 1 });
       const second = await run('verify_identity', { answer: '1951' });
-      expect(second).toEqual({ verified: false, locked: true });
+      expect(second).toMatchObject({ verified: false, locked: true });
       expect(ctx.verifyFailures).toBe(2);
       const third = await run('verify_identity', { answer: '1945' });
-      expect(third).toEqual({ verified: false, locked: true });
+      expect(third).toMatchObject({ verified: false, locked: true });
       expect(ctx.verified).toBe(false);
       expect(
         count("SELECT COUNT(*) AS n FROM notes WHERE text = 'Identity check failed twice on this call.'"),

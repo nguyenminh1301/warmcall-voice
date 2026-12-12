@@ -519,6 +519,41 @@ describe('RelaySession pending actions', () => {
     expect(ctx.pendingAction).toBeUndefined();
   });
 
+  it('asks the router to stop after the call-ending tools', async () => {
+    const { session, requests } = setup(simple);
+    await session.handle(prompt('Hi'));
+    expect(requests[0]?.stopAfterTools).toEqual(['transfer_to_human', 'end_call']);
+  });
+
+  it('speaks a fixed line when a handoff reply was silent', async () => {
+    const silent: Script = async function* () {
+      yield meta();
+    };
+    const { session, sent, ctx } = setup(silent);
+    ctx.pendingAction = { type: 'handoff', reason: 'r', reasonCode: 'explicit_request', summary: 's' };
+    await session.handle(prompt('Get me a nurse'));
+    const spoken = sent.flatMap((m) => (m.type === 'text' ? [m.token] : [])).join('');
+    expect(spoken).toBe("I'm connecting you with someone from the team now.");
+    expect(sent.at(-1)?.type).toBe('end');
+  });
+
+  it('speaks a fixed goodbye when an end reply was silent, and nothing extra when it was not', async () => {
+    const silent: Script = async function* () {
+      yield meta();
+    };
+    const first = setup(silent);
+    first.ctx.pendingAction = { type: 'end', reason: 'goodbye' };
+    await first.session.handle(prompt('Bye'));
+    const spoken = first.sent.flatMap((m) => (m.type === 'text' ? [m.token] : [])).join('');
+    expect(spoken).toBe('Take care. Goodbye.');
+
+    const second = setup(simple);
+    second.ctx.pendingAction = { type: 'end', reason: 'goodbye' };
+    await second.session.handle(prompt('Bye'));
+    const said = second.sent.flatMap((m) => (m.type === 'text' ? [m.token] : [])).join('');
+    expect(said).toBe('Hello there');
+  });
+
   it('sends a plain end for an end action', async () => {
     const { session, sent, ctx } = setup(simple);
     ctx.pendingAction = { type: 'end', reason: 'goodbye' };

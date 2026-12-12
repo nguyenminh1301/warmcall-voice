@@ -32,6 +32,12 @@ describe('extractPostCall', () => {
     expect(JSON.stringify(requests[0]?.messages)).toContain('Caller: hello');
   });
 
+  it('tells the model that asking for a person or ending the call is not a concern', async () => {
+    const { router, requests } = scripted([JSON.stringify(VALID)]);
+    await extractPostCall({ router, taskClass: 'postcall' }, input);
+    expect(requests[0]?.instructions).toMatch(/asking for a person.*never a concern by itself/i);
+  });
+
   it('accepts JSON wrapped in a code fence', async () => {
     const { router } = scripted(['```json\n' + JSON.stringify(VALID) + '\n```']);
     const result = await extractPostCall({ router, taskClass: 'postcall' }, input);

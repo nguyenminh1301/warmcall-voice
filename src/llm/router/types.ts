@@ -27,6 +27,8 @@ export interface RouteRequest {
   messages: ModelMessage[];
   tools?: ToolSet;
   maxSteps?: number;
+  /** Names of tools after whose step generation stops, so the model cannot speak again. */
+  stopAfterTools?: string[];
   signal: AbortSignal;
 }
 
