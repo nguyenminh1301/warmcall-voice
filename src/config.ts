@@ -51,6 +51,23 @@ export const configSchema = z.object({
   ),
   DEEPSEEK_DAILY_SPEND_CAP_USD: numberWithDefault(0.5),
 
+  // LLM router: hedging, cooldowns, rolling TTFT window and provider quotas.
+  LLM_HEDGE_MS: numberWithDefault(700),
+  LLM_COOLDOWN_DEFAULT_S: numberWithDefault(30),
+  LLM_TTFT_WINDOW: z.preprocess(
+    blankToUndefined,
+    z.coerce.number().int().min(1).default(20),
+  ),
+  GEMINI_RPM: numberWithDefault(15),
+  GEMINI_RPD: numberWithDefault(500),
+  GEMINI_DAILY_RESERVE: z.preprocess(
+    blankToUndefined,
+    z.coerce.number().min(0).max(1).default(0.15),
+  ),
+  OPENROUTER_RPD: numberWithDefault(50),
+  DEEPSEEK_PRICE_INPUT_PER_M_USD: numberWithDefault(0.28),
+  DEEPSEEK_PRICE_OUTPUT_PER_M_USD: numberWithDefault(0.42),
+
   RELAY_TTS_PROVIDER: z.preprocess(
     blankToUndefined,
     z.enum(['Google', 'Amazon', 'ElevenLabs']).default('Google'),
