@@ -120,6 +120,15 @@ export const MIGRATIONS: string[] = [
     created_at TEXT NOT NULL
   );
   `,
+  // Phase 3: outbound dialing state on scheduled calls, the link from a call to
+  // the scheduled call that produced it, and guest lookup by expiry.
+  `
+  ALTER TABLE scheduled_calls ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE scheduled_calls ADD COLUMN twilio_sid TEXT;
+  ALTER TABLE scheduled_calls ADD COLUMN last_status TEXT;
+  ALTER TABLE calls ADD COLUMN scheduled_call_id INTEGER REFERENCES scheduled_calls(id) ON DELETE SET NULL;
+  CREATE INDEX people_guest_expiry ON people(type, expires_at);
+  `,
 ];
 
 /** Applies every migration newer than the database's `user_version`. Idempotent. */
