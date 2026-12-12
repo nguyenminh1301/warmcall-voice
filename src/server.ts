@@ -1,5 +1,7 @@
 import { existsSync } from 'node:fs';
 import { buildApp } from './app.js';
+import { createTwilioDialer } from './calls/dialer.js';
+import { startScheduler } from './calls/scheduler.js';
 import { loadConfig } from './config.js';
 import { openDatabase } from './db/database.js';
 import { seedIfEmpty } from './db/seed.js';
@@ -21,6 +23,16 @@ try {
   app.log.info({ seededPeople: seeded }, 'database ready');
   // Bind to all interfaces: the hosting platform routes traffic to $PORT on 0.0.0.0.
   await app.listen({ port: config.PORT, host: '0.0.0.0' });
+  if (config.OUTBOUND_CALLS_ENABLED) {
+    // The timer lives as long as the process; shutdown ends it.
+    startScheduler(
+      { db, dialer: createTwilioDialer(config), config, log: app.log },
+      config.SCHEDULER_TICK_S,
+    );
+    app.log.info({ tickS: config.SCHEDULER_TICK_S }, 'scheduler.started');
+  } else {
+    app.log.info('scheduler.disabled');
+  }
 } catch (error) {
   console.error(error instanceof Error ? error.message : error);
   process.exit(1);

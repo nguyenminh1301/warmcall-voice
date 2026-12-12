@@ -10,6 +10,8 @@ import { buildRegistry } from './llm/router/registry.js';
 import { LlmRouter, type ReplyRouter } from './llm/router/router.js';
 import { registerRelayRoute } from './relay/route.js';
 import { registerCallPageRoute } from './routes/call-page.js';
+import { registerCallStatusRoute } from './routes/call-status.js';
+import { registerCallbackRequestRoute } from './routes/callback-request.js';
 import { registerTwimlRoutes } from './routes/twiml.js';
 import { registerGuestVoiceTokenRoute, registerVoiceTokenRoute } from './routes/voice-token.js';
 
@@ -51,6 +53,8 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
   registerVoiceTokenRoute(app, config);
   registerGuestVoiceTokenRoute(app, config);
   registerCallPageRoute(app);
+  registerCallStatusRoute(app, { config, db: database });
+  registerCallbackRequestRoute(app, { config, db: database });
   const router =
     options.router ??
     new LlmRouter({
