@@ -75,7 +75,8 @@ describe('database', () => {
   it('hashes verification answers with a salt and checks them', () => {
     db = openDatabase(':memory:');
     const hash = hashVerification('1945');
-    expect(hash).not.toContain('1945');
+    // Only salt and digest are stored, never the answer (a hex digest can contain '1945' by chance).
+    expect(hash).toMatch(/^[0-9a-f]{32}:[0-9a-f]{64}$/);
     expect(hashVerification('1945')).not.toBe(hash);
 
     db.prepare(
