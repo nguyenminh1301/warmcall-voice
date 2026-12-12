@@ -11,6 +11,8 @@
     "build": "tsc -p tsconfig.build.json && vite build --config web/vite.config.ts",
     "fake-relay": "tsx scripts/fake-relay.ts",
     "scenarios": "tsx scripts/scenarios.ts",
+    "point-webhooks": "tsx scripts/point-twilio-webhooks.ts",
+    "check-secrets": "tsx scripts/check-secrets.ts",
     "ttft-probe": "tsx scripts/ttft-probe.ts",
     "start": "node dist/server.js",
     "typecheck": "tsc --noEmit && tsc --noEmit -p web",

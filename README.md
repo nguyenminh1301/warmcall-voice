@@ -83,6 +83,27 @@ Replay the scripted conversations in `scenarios/` against a free Gemini model (`
 
 The same checks run in CI on every pull request.
 
+## Deploying
+
+The service runs on Render from `render.yaml` (Node 22, Virginia, Starter plan, a 1 GB disk at `/var/data` holding the SQLite database, health check on `/health`). The server shuts down cleanly on SIGTERM and SIGINT: it stops the scheduler and the post-call worker, closes the relay sockets and the database.
+
+1. Create a Blueprint service from the repository on Render and enter the values for every variable marked `sync: false`, using the names in `.env.example`. Set `TWILIO_BALANCE_AT_START_USD` to the Twilio balance when spend counting starts, and leave `TWILIO_BALANCE_OVERRIDE_USD` blank.
+2. Set `PUBLIC_BASE_URL` to the Render URL, then point Twilio at it. Preview first, then apply:
+
+```bash
+npm run point-webhooks -- --base https://your-service.onrender.com --dry-run
+npm run point-webhooks -- --base https://your-service.onrender.com
+```
+
+   This sets the phone number's voice URL and the TwiML App's voice URL to `<base>/twiml/inbound` and prints each change.
+3. Add an uptime monitor on `/health`.
+
+Outbound calls stop by themselves when the Twilio spend reaches the budget minus `TWILIO_OUTBOUND_STOP_REMAINING_USD`, when the balance cannot be read, or when the start balance is unset. Inbound calls keep working. Before making the repository public, scan the full Git history for committed keys. The command prints the commit, file and kind of each hit, never the secret, and exits with 1 on a hit:
+
+```bash
+npm run check-secrets
+```
+
 ## Documentation
 
 - [Design](docs/DESIGN.md)
