@@ -10,7 +10,7 @@ import type { Database } from '../db/database.js';
 import { decideGuestCallback, normalizeUsCaNumber } from '../calls/guest-policy.js';
 import { setGuestName } from '../db/guests.js';
 import { checkVerification, findPersonByPhone } from '../db/people.js';
-import type { CallContext } from './call-context.js';
+import { HANDOFF_REASON_CODES, type CallContext } from './call-context.js';
 
 const MAX_DAYS_AHEAD = 14;
 const LOCAL_TIME = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/;
@@ -229,14 +229,14 @@ export function buildTools(
         'Connect the caller with a person from the team. Use when the caller asks for a person or needs help you cannot give.',
       inputSchema: z.object({
         reason: z.string(),
+        reasonCode: z
+          .enum(HANDOFF_REASON_CODES)
+          .describe('Why the caller needs a person: asked for one, safety, medical question, out of scope, or repeated misunderstanding'),
         summary: z.string().describe('Short summary of the call so far for the person taking over'),
       }),
-      execute: logged('transfer_to_human', ({ reason, summary }) => {
-        ctx.pendingAction = { type: 'handoff', reason, summary };
-        return {
-          ok: true,
-          say: 'Tell the caller you are connecting them with someone from the team now.',
-        };
+      execute: logged('transfer_to_human', ({ reason, reasonCode, summary }) => {
+        ctx.pendingAction = { type: 'handoff', reason, reasonCode, summary };
+        return { ok: true };
       }),
     }),
 

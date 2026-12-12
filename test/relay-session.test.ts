@@ -105,8 +105,7 @@ describe('RelaySession replies', () => {
     await session.handle(prompt('Hi'));
 
     expect(sent).toEqual([
-      { type: 'text', token: 'Hello', last: false },
-      { type: 'text', token: ' there', last: false },
+      { type: 'text', token: 'Hello there', last: false },
       { type: 'text', token: '', last: true },
     ]);
     expect(requests[0]).toMatchObject({
@@ -233,6 +232,104 @@ describe('RelaySession replies', () => {
   });
 });
 
+describe('RelaySession clause buffering', () => {
+  const tokens = (messages: OutgoingMessage[]): string[] =>
+    messages.flatMap((m) => (m.type === 'text' && !m.last ? [m.token] : []));
+
+  it('sends text at clause boundaries once the whitespace after the punctuation arrives', async () => {
+    const { session, sent } = setup(async function* () {
+      yield meta();
+      for (const piece of ['Sure', ',', ' I', ' can', ' help', '.', ' What', ' time', '?']) {
+        yield text(piece);
+      }
+    });
+
+    await session.handle(prompt('Hi'));
+
+    expect(tokens(sent)).toEqual(['Sure, ', 'I can help. ', 'What time?']);
+    expect(sent.at(-1)).toEqual({ type: 'text', token: '', last: true });
+  });
+
+  it('holds back a clause whose boundary is not followed by whitespace yet', async () => {
+    const { session, sent } = setup(async function* (req) {
+      yield meta();
+      yield text('Hello.');
+      await untilAborted(req.signal);
+    });
+
+    const pending = session.handle(prompt('Hi'));
+    await tick();
+
+    expect(sent).toEqual([]);
+    await session.handle(interrupt(''));
+    await pending;
+  });
+
+  it('flushes after 60 buffered characters without a boundary', async () => {
+    const long = 'word '.repeat(13);
+    const { session, sent } = setup(async function* () {
+      yield meta();
+      yield text(long.slice(0, 59));
+      yield text(long.slice(59));
+      yield text('end');
+    });
+
+    await session.handle(prompt('Hi'));
+
+    expect(tokens(sent)).toEqual([long, 'end']);
+  });
+
+  it('flushes the remainder before last:true', async () => {
+    const { session, sent, turns } = setup(async function* () {
+      yield meta();
+      yield text('Good to hear');
+    });
+
+    await session.handle(prompt('Hi'));
+
+    expect(sent).toEqual([
+      { type: 'text', token: 'Good to hear', last: false },
+      { type: 'text', token: '', last: true },
+    ]);
+    expect(turns.at(-1)).toMatchObject({ text: 'Good to hear' });
+  });
+
+  it('measures time to first token on the router token, not on the first send', async () => {
+    let clock = 1000;
+    const { session, turns } = setup(
+      async function* () {
+        yield meta();
+        clock = 1100;
+        yield text('Hello');
+        clock = 1500;
+        yield text(' there. Next');
+        clock = 1600;
+      },
+      { now: () => clock },
+    );
+
+    await session.handle(prompt('Hi'));
+
+    expect(turns.at(-1)).toMatchObject({ ttftMs: 100, totalMs: 500 });
+  });
+
+  it('keeps unsent text out of what was spoken when interrupted', async () => {
+    const { session, sent, turns } = setup(async function* (req) {
+      yield meta();
+      yield text('Hello there. And then');
+      await untilAborted(req.signal);
+    });
+
+    const pending = session.handle(prompt('Hi'));
+    await tick();
+    await session.handle(interrupt('Hello'));
+    await pending;
+
+    expect(tokens(sent)).toEqual(['Hello there. ']);
+    expect(turns.at(-1)).toMatchObject({ text: 'Hello there. ', spokenText: 'Hello', interrupted: true });
+  });
+});
+
 describe('RelaySession interruptions', () => {
   it('aborts a streaming reply and keeps only the heard text', async () => {
     let signal: AbortSignal | undefined;
@@ -253,10 +350,10 @@ describe('RelaySession interruptions', () => {
       { role: 'user', content: 'Hi' },
       { role: 'assistant', content: 'Hello' },
     ]);
-    expect(sent.at(-1)).toEqual({ type: 'text', token: 'Hello there, how', last: false });
+    expect(sent.at(-1)).toEqual({ type: 'text', token: 'Hello there, ', last: false });
     expect(turns.at(-1)).toMatchObject({
       role: 'assistant',
-      text: 'Hello there, how',
+      text: 'Hello there, ',
       spokenText: 'Hello',
       interrupted: true,
     });
@@ -375,6 +472,7 @@ describe('RelaySession crisis handling', () => {
         type: 'end',
         handoffData: JSON.stringify({
           reason: 'crisis:self_harm',
+          reasonCode: 'safety',
           summary: 'I want to kill myself',
         }),
       },
@@ -400,14 +498,23 @@ describe('RelaySession crisis handling', () => {
 describe('RelaySession pending actions', () => {
   it('sends a handoff with its reason and summary after the reply', async () => {
     const { session, sent, ctx } = setup(simple);
-    ctx.pendingAction = { type: 'handoff', reason: 'caller asked for staff', summary: 'Wants a nurse' };
+    ctx.pendingAction = {
+      type: 'handoff',
+      reason: 'caller asked for staff',
+      reasonCode: 'explicit_request',
+      summary: 'Wants a nurse',
+    };
 
     await session.handle(prompt('Get me a nurse'));
 
     expect(sent.at(-2)).toEqual({ type: 'text', token: '', last: true });
     expect(sent.at(-1)).toEqual({
       type: 'end',
-      handoffData: JSON.stringify({ reason: 'caller asked for staff', summary: 'Wants a nurse' }),
+      handoffData: JSON.stringify({
+        reason: 'caller asked for staff',
+        reasonCode: 'explicit_request',
+        summary: 'Wants a nurse',
+      }),
     });
     expect(ctx.pendingAction).toBeUndefined();
   });

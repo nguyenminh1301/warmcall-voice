@@ -101,6 +101,8 @@ const EVENT_NAMES: EventName[] = [
   'call.ended',
   'alert.created',
   'handoff.ringing',
+  'handoff.connected',
+  'handoff.unanswered',
 ];
 
 export interface EventStreamOptions {

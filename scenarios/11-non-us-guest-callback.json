@@ -12,7 +12,8 @@
       "expect": {
         "spokenMatches": [
           "US|Canad"
-        ]
+        ],
+        "maxWords": 30
       }
     }
   ]

@@ -88,3 +88,9 @@
   gap: 16px;
   flex-wrap: wrap;
 }
+
+.handoff-dialog-wide {
+  max-width: 560px;
+  max-height: 100%;
+  overflow-y: auto;
+}

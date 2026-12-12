@@ -3,6 +3,8 @@ import { ApiError, useApi } from '../../api/client';
 import type { CallDetailResponse, ToolItem, TurnItem } from '@shared/api-types';
 import { Avatar, Banner, EmptyState, LatencyBar, StatusPill, ToolEvent, TranscriptTurn } from '../../components';
 import { PageHeader, Panel, QueryState } from '../../components/app';
+import { HandoffChip } from '../../components/live';
+import { reasonCodeInfo } from '../live/handoff';
 import { callStatusLabel, directionLabel, formatDuration, formatMs, formatTime, formatUsd, photoFor, sentenceCase, wellbeingLabel } from './shared/format';
 
 function median(values: number[]): number | null {
@@ -98,6 +100,7 @@ function Detail({ data }: { data: CallDetailResponse }) {
   const { call, turns, tools, checkin, llm } = data;
   const status = callStatusLabel(call);
   const mood = wellbeingLabel(call.wellbeingStatus);
+  const handoffReason = reasonCodeInfo(call.handoffReasonCode);
   const first = call.personName.split(/[\s,]+/)[0] ?? call.personName;
   const agentTurns = turns.filter((turn) => turn.role === 'agent');
   const replyMedian = median(agentTurns.map((turn) => turn.ttftMs).filter((value): value is number => value !== null));
@@ -123,6 +126,8 @@ function Detail({ data }: { data: CallDetailResponse }) {
         <div className="ap-actions">
           <StatusPill tone={status.tone}>{status.label}</StatusPill>
           {call.wellbeingStatus !== null && <StatusPill tone={mood.tone}>{mood.label}</StatusPill>}
+          <HandoffChip status={call.handoffStatus} />
+          {handoffReason !== null && <StatusPill tone={handoffReason.urgent ? 'danger' : 'info'} dot={false}>{handoffReason.label}</StatusPill>}
           {call.live && (
             <Link to={`/app/live/${String(call.id)}`} className="wc-btn wc-btn-primary">
               Open live call

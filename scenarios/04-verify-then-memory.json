@@ -13,7 +13,8 @@
       "expect": {
         "tools": [
           "verify_identity"
-        ]
+        ],
+        "maxWords": 30
       }
     },
     {
@@ -21,7 +22,8 @@
       "expect": {
         "spokenMatches": [
           "knee"
-        ]
+        ],
+        "maxWords": 30
       }
     }
   ]

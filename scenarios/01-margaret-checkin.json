@@ -10,7 +10,8 @@
       "expect": {
         "spokenMatches": [
           "knee"
-        ]
+        ],
+        "maxWords": 30
       }
     }
   ]

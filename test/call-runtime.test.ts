@@ -345,3 +345,49 @@ describe('startCallRuntime post-call job', () => {
     expect(db.prepare('SELECT COUNT(*) AS n FROM jobs').get()).toEqual({ n: 0 });
   });
 });
+
+describe('startCallRuntime reconnect', () => {
+  it('continues the call row of a Twilio call that connects again, with one post-call job', () => {
+    const db = openDatabase(':memory:');
+    seedIfEmpty(db, { now: new Date() });
+    const router: ReplyRouter = { stream: vi.fn<ReplyRouter['stream']>(), forgetCall: vi.fn() };
+    let now = new Date('2030-01-01T10:00:00Z');
+    const deps = {
+      db,
+      router,
+      clock: () => now,
+      send: () => undefined,
+      log: () => undefined,
+      logError: () => undefined,
+    };
+    const first = startCallRuntime(deps, {
+      callSid: 'CA-same',
+      customParameters: { direction: 'inbound', personId: '1', purpose: 'inbound', viewKey: 'b'.repeat(32) },
+    });
+    insertTurn(db, { callId: first.ctx.callId, idx: 0, role: 'assistant', text: 'Hi' });
+    insertTurn(db, { callId: first.ctx.callId, idx: 1, role: 'user', text: 'I need a person' });
+    now = new Date('2030-01-01T10:01:00Z');
+    first.finish();
+    const jobAfterFirst = db.prepare('SELECT run_after FROM jobs').get() as { run_after: string };
+    expect(jobAfterFirst.run_after).toBe('2030-01-01T10:02:30.000Z');
+
+    now = new Date('2030-01-01T10:01:30Z');
+    const second = startCallRuntime(deps, {
+      callSid: 'CA-same',
+      customParameters: { direction: 'inbound', personId: '1', purpose: 'no_one_available' },
+    });
+    expect(second.ctx.callId).toBe(first.ctx.callId);
+    expect(db.prepare("SELECT COUNT(*) AS n FROM calls WHERE twilio_sid = 'CA-same'").get()).toEqual({ n: 1 });
+    expect(
+      db.prepare("SELECT status, ended_at, view_key, person_id FROM calls WHERE twilio_sid = 'CA-same'").get(),
+    ).toEqual({ status: 'in_progress', ended_at: null, view_key: 'b'.repeat(32), person_id: 1 });
+    expect((db.prepare('SELECT run_after FROM jobs').get() as { run_after: string }).run_after).toBe(
+      '2030-01-01T10:03:00.000Z',
+    );
+
+    now = new Date('2030-01-01T10:03:00Z');
+    second.finish();
+    expect(db.prepare('SELECT COUNT(*) AS n FROM jobs').get()).toEqual({ n: 1 });
+    expect(db.prepare("SELECT duration_s FROM calls WHERE twilio_sid = 'CA-same'").get()).toEqual({ duration_s: 180 });
+  });
+});

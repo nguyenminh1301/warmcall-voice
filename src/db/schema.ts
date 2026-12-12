@@ -158,6 +158,17 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE calls ADD COLUMN view_key TEXT;
   CREATE UNIQUE INDEX calls_view_key ON calls(view_key) WHERE view_key IS NOT NULL;
   `,
+  // Warm handoff: where the transfer to a coordinator stands, why it was asked for
+  // (read aloud to the coordinator before the caller is bridged), and callback tasks
+  // that share the alerts table with concerns.
+  `
+  ALTER TABLE calls ADD COLUMN handoff_status TEXT
+    CHECK (handoff_status IS NULL OR handoff_status IN ('requested', 'ringing', 'connected', 'unanswered'));
+  ALTER TABLE calls ADD COLUMN handoff_reason_code TEXT;
+  ALTER TABLE calls ADD COLUMN handoff_reason TEXT;
+  ALTER TABLE calls ADD COLUMN handoff_summary TEXT;
+  ALTER TABLE alerts ADD COLUMN kind TEXT NOT NULL DEFAULT 'concern' CHECK (kind IN ('concern', 'callback'));
+  `,
 ];
 
 /** Applies every migration newer than the database's `user_version`. Idempotent. */

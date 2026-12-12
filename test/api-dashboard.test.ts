@@ -188,6 +188,38 @@ describe('dashboard API', () => {
     });
   });
 
+  describe('handoff fields and callback tasks', () => {
+    it('exposes the handoff state on a call and its summary', async () => {
+      start();
+      db.prepare(
+        "UPDATE calls SET handoff_status = 'ringing', handoff_reason_code = 'safety' WHERE id = ?",
+      ).run(residentCallId);
+      const detail = (await app.inject({ method: 'GET', url: `/api/calls/${String(residentCallId)}`, headers: admin })).json<CallDetailResponse>();
+      expect(detail.call).toMatchObject({ handoffStatus: 'ringing', handoffReasonCode: 'safety' });
+      const calls = (await app.inject({ method: 'GET', url: '/api/calls', headers: admin })).json<CallSummary[]>();
+      expect(calls.find((call) => call.id === residentCallId)?.handoffStatus).toBe('ringing');
+      expect(calls.find((call) => call.id === guestCallId)?.handoffStatus).toBeNull();
+    });
+
+    it('marks callback tasks and lists them first on the overview', async () => {
+      start();
+      insertAlert(db, { personId: margaretId, level: 'attention', reason: 'Older concern', quote: 'x' });
+      const task = insertAlert(db, {
+        personId: margaretId,
+        level: 'attention',
+        reason: 'Call back Margaret: wants a person',
+        quote: '',
+        kind: 'callback',
+      });
+      insertAlert(db, { personId: margaretId, level: 'urgent', reason: 'Newer concern', quote: 'y' });
+      const alerts = (await app.inject({ method: 'GET', url: '/api/alerts?status=open', headers: admin })).json<AlertItem[]>();
+      expect(alerts.find((alert) => alert.id === task)?.kind).toBe('callback');
+      expect(alerts.filter((alert) => alert.kind === 'callback')).toHaveLength(1);
+      const overview = (await app.inject({ method: 'GET', url: '/api/overview', headers: admin })).json<OverviewResponse>();
+      expect(overview.alerts[0]?.id).toBe(task);
+    });
+  });
+
   describe('alerts', () => {
     let residentAlert: number;
     let guestAlert: number;

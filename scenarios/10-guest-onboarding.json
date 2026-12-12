@@ -12,7 +12,8 @@
       "expect": {
         "tools": [
           "save_guest_details"
-        ]
+        ],
+        "maxWords": 30
       }
     },
     {
@@ -20,7 +21,8 @@
       "expect": {
         "tools": [
           "schedule_guest_callback"
-        ]
+        ],
+        "maxWords": 30
       }
     }
   ]

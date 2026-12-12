@@ -164,6 +164,15 @@ describe('buildSystemPrompt', () => {
     expect(prompt).toContain('add_note');
     expect(prompt).toContain('wants a nurse');
     expect(prompt).not.toContain('Lisinopril');
+    expect(prompt).toContain('do not apologise again');
+  });
+
+  it('asks for short, plain replies and fillers only before slow tools', () => {
+    const prompt = buildSystemPrompt(context('outbound', 'checkin'), NOW);
+    expect(prompt).toContain('under about 20 words');
+    expect(prompt).toContain('No compliments, no exclamations');
+    expect(prompt).toContain('Never use a filler before transfer_to_human or end_call');
+    expect(prompt).not.toContain('Before using a tool, say a short filler');
   });
 
   it('adds the wrap-up instruction only once the call is wrapping up', () => {

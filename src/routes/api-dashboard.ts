@@ -72,7 +72,10 @@ export function registerDashboardRoutes(app: FastifyInstance, deps: DashboardRou
       .all(startOfUtcDay(at));
     const finished = today.filter((call) => call.status !== 'in_progress');
     const answered = finished.filter((call) => !MISSED_OR_FAILED.includes(call.status));
-    const openAlerts = listAlerts(db, { status: 'open', limit: 1000 }, viewer);
+    // Callback tasks first: they are promises to a caller, then the rest newest first.
+    const openAlerts = listAlerts(db, { status: 'open', limit: 1000 }, viewer).sort(
+      (a, b) => Number(b.kind === 'callback') - Number(a.kind === 'callback'),
+    );
     const ttft = todayTtft(db, at);
     return {
       stats: {

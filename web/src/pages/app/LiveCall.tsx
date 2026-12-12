@@ -1,7 +1,8 @@
 import { Link, useParams } from 'react-router';
 import type { CallDetailResponse, TurnItem } from '@shared/api-types';
 import { Avatar, Banner, Card, EmptyState, Icon, LatencyBar, LiveIndicator, StatusPill, buttonClass } from '../../components';
-import { LiveTranscript } from '../../components/live';
+import { HandoffChip, LiveTranscript } from '../../components/live';
+import { reasonCodeInfo } from '../live/handoff';
 import { formatClock, residentPhoto } from '../live/format';
 import { useElapsedSeconds, useLiveCall } from '../live/hooks';
 import './live.css';
@@ -69,6 +70,7 @@ function ReplyCard({ turns }: { turns: TurnItem[] }) {
 function Header({ detail, elapsed }: { detail: CallDetailResponse; elapsed: number | null }) {
   const { call } = detail;
   const live = call.live;
+  const reason = reasonCodeInfo(call.handoffReasonCode);
   return (
     <section className="wc-card" style={{ display: 'flex', flexDirection: 'column', gap: 18, padding: 20 }}>
       <div className="live-head">
@@ -79,7 +81,11 @@ function Header({ detail, elapsed }: { detail: CallDetailResponse; elapsed: numb
             {call.personType === 'resident' ? 'Resident' : 'Guest'} · {call.direction === 'inbound' ? 'called in' : 'Wren called'} ·{' '}
             {call.channel === 'browser' ? 'from a browser' : 'by phone'}
           </p>
-          {live ? <LiveIndicator /> : <StatusPill tone="neutral">Ended · {call.status.replace(/_/g, ' ')}</StatusPill>}
+          <div className="live-chips">
+            {live ? <LiveIndicator /> : <StatusPill tone="neutral">Ended · {call.status.replace(/_/g, ' ')}</StatusPill>}
+            <HandoffChip status={call.handoffStatus} />
+            {reason !== null && <StatusPill tone={reason.urgent ? 'danger' : 'info'} dot={false}>{reason.label}</StatusPill>}
+          </div>
         </div>
         {!live && (
           <Link className={buttonClass('primary')} to={`/app/calls/${String(call.id)}`}>

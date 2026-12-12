@@ -55,6 +55,29 @@ describe('enqueuePostCall', () => {
     expect(db.prepare('SELECT COUNT(*) AS n FROM jobs').get()).toEqual({ n: 1 });
   });
 
+  it('makes the job due 90 seconds after the call ended', () => {
+    const { db, callId } = setup();
+    enqueuePostCall(db, callId, T0);
+    expect(job(db, callId)?.run_after).toBe(new Date(T0.getTime() + 90_000).toISOString());
+  });
+
+  it('pushes a waiting job back when the same call ends again', () => {
+    const { db, callId } = setup();
+    enqueuePostCall(db, callId, T0);
+    const later = new Date(T0.getTime() + 60_000);
+    expect(enqueuePostCall(db, callId, later)).toBe(false);
+    expect(job(db, callId)?.run_after).toBe(new Date(later.getTime() + 90_000).toISOString());
+    expect(db.prepare('SELECT COUNT(*) AS n FROM jobs').get()).toEqual({ n: 1 });
+  });
+
+  it('does not touch a job that already ran', () => {
+    const { db, callId } = setup();
+    enqueuePostCall(db, callId, T0, 0);
+    db.prepare("UPDATE jobs SET status = 'done'").run();
+    enqueuePostCall(db, callId, minutes(5));
+    expect(job(db, callId)?.run_after).toBe(T0.toISOString());
+  });
+
   it('creates no job for a call without caller turns', () => {
     const db = openDatabase(':memory:');
     seedIfEmpty(db, { now: T0 });
@@ -68,7 +91,7 @@ describe('enqueuePostCall', () => {
 describe('runDueJobs', () => {
   it('extracts, applies and marks the job done using the dev class for text calls', async () => {
     const { db, callId } = setup('text');
-    enqueuePostCall(db, callId, T0);
+    enqueuePostCall(db, callId, T0, 0);
     const { router: r, requests, forgetCall } = router([JSON.stringify(VALID)]);
     const processed = await runDueJobs({ db, router: r, now: () => T0, log: () => undefined });
     expect(processed).toBe(1);
@@ -82,7 +105,7 @@ describe('runDueJobs', () => {
 
   it('uses the postcall class for real calls', async () => {
     const { db, callId } = setup('outbound');
-    enqueuePostCall(db, callId, T0);
+    enqueuePostCall(db, callId, T0, 0);
     const { router: r, requests } = router([JSON.stringify(VALID)]);
     await runDueJobs({ db, router: r, now: () => T0, log: () => undefined });
     expect(requests[0]?.taskClass).toBe('postcall');
@@ -90,7 +113,7 @@ describe('runDueJobs', () => {
 
   it('keeps a text session that simulates an outbound call on free models', async () => {
     const { db, callId } = setup('outbound', 'text');
-    enqueuePostCall(db, callId, T0);
+    enqueuePostCall(db, callId, T0, 0);
     const { router: r, requests } = router([JSON.stringify(VALID)]);
     await runDueJobs({ db, router: r, now: () => T0, log: () => undefined });
     expect(requests[0]?.taskClass).toBe('dev');
@@ -98,7 +121,7 @@ describe('runDueJobs', () => {
 
   it('retries with backoff of 1, 5 and 15 minutes, then fails after 4 attempts', async () => {
     const { db, callId } = setup();
-    enqueuePostCall(db, callId, T0);
+    enqueuePostCall(db, callId, T0, 0);
     const { router: r } = router(['not json at all']);
     let now = T0;
     const deps = { db, router: r, now: () => now, log: () => undefined };
@@ -126,7 +149,7 @@ describe('runDueJobs', () => {
 
   it('survives a router failure and records only the message', async () => {
     const { db, callId } = setup();
-    enqueuePostCall(db, callId, T0);
+    enqueuePostCall(db, callId, T0, 0);
     const { router: r } = router([new Error('provider down')]);
     await runDueJobs({ db, router: r, now: () => T0, log: () => undefined });
     expect(job(db, callId)).toMatchObject({ status: 'pending', attempts: 1, last_error: 'provider down' });
@@ -136,7 +159,7 @@ describe('runDueJobs', () => {
 describe('recoverStaleJobs', () => {
   it('resets jobs running for over 10 minutes', () => {
     const { db, callId } = setup();
-    enqueuePostCall(db, callId, T0);
+    enqueuePostCall(db, callId, T0, 0);
     db.prepare("UPDATE jobs SET status = 'running', updated_at = ?").run(T0.toISOString());
     expect(recoverStaleJobs(db, minutes(5))).toBe(0);
     expect(job(db, callId)?.status).toBe('running');
@@ -150,7 +173,7 @@ describe('startJobWorker', () => {
     vi.useFakeTimers();
     try {
       const { db, callId } = setup();
-      enqueuePostCall(db, callId, T0);
+      enqueuePostCall(db, callId, T0, 0);
       let release: () => void = () => undefined;
       const gate = new Promise<void>((resolve) => {
         release = resolve;

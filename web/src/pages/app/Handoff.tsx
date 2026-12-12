@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { Call, Device } from '@twilio/voice-sdk';
-import type { AdminSessionResponse, CallDetailResponse, HandoffRingingEvent, ServerEvent, VoiceTokenRequest, VoiceTokenResponse } from '@shared/api-types';
+import type { AdminSessionResponse, CallDetailResponse, HandoffRingingEvent, HandoffStatus, PersonDetailResponse, ServerEvent, VoiceTokenRequest, VoiceTokenResponse } from '@shared/api-types';
 import { apiSend, useApi, useEventStream } from '../../api/client';
-import { Avatar, Banner, Button, Card, EmptyState, Icon, StatusPill, buttonClass } from '../../components';
-import { formatClock, residentPhoto } from '../live/format';
+import { Banner, Button, Card, EmptyState, Icon, StatusPill, buttonClass } from '../../components';
+import { HandoffBriefing, HandoffChip } from '../../components/live';
+import { formatClock } from '../live/format';
 import { useElapsedSeconds } from '../live/hooks';
 import { describeCallError } from '../live/messages';
 import './handoff.css';
@@ -27,12 +28,23 @@ function Softphone() {
   const [answeredAt, setAnsweredAt] = useState<number | null>(null);
   const [muted, setMuted] = useState(false);
   const [handoff, setHandoff] = useState<HandoffRingingEvent | null>(null);
+  const [state, setState] = useState<HandoffStatus | null>(null);
   const device = useRef<Device | null>(null);
 
-  const { data: callDetail } = useApi<CallDetailResponse>(handoff === null ? null : `/api/calls/${String(handoff.callId)}`);
+  const callPath = handoff === null || handoff.callId === 0 ? null : `/api/calls/${String(handoff.callId)}`;
+  const { data: callDetail } = useApi<CallDetailResponse>(callPath);
+  const personId = callDetail?.call.personType === 'resident' ? callDetail.call.personId : null;
+  const { data: personDetail } = useApi<PersonDetailResponse>(personId === null ? null : `/api/people/${String(personId)}`);
 
   const onEvent = useCallback((event: ServerEvent) => {
-    if (event.event === 'handoff.ringing') setHandoff(event.data);
+    if (event.event === 'handoff.ringing') {
+      setHandoff(event.data);
+      setState('ringing');
+    } else if (event.event === 'handoff.connected') {
+      setState('connected');
+    } else if (event.event === 'handoff.unanswered') {
+      setState('unanswered');
+    }
   }, []);
   useEventStream(onEvent);
 
@@ -139,8 +151,6 @@ function Softphone() {
 
   const ringing = incoming !== null && answeredAt === null;
   const talking = incoming !== null && answeredAt !== null;
-  const person = callDetail?.call;
-  const personName = person?.personName ?? 'Someone';
   const info = handoff !== null && (incoming !== null || duty === 'on') ? handoff : null;
 
   return (
@@ -185,11 +195,12 @@ function Softphone() {
               <div className="handoff-reason">
                 <p className="handoff-label">Latest transfer</p>
                 <p>{info.reason}</p>
+                <HandoffChip status={state} />
               </div>
             )}
           </div>
         ) : (
-          <div className="wc-dialog handoff-dialog" role="dialog" aria-labelledby="handoff-title">
+          <div className="wc-dialog handoff-dialog handoff-dialog-wide" role="dialog" aria-labelledby="handoff-title">
             <div className="handoff-top">
               <StatusPill tone="danger">
                 {talking
@@ -197,26 +208,15 @@ function Softphone() {
                   : `Transfer · ${formatClock(Math.min(ringElapsed ?? 0, RING_WINDOW_S))} of ${formatClock(RING_WINDOW_S)}`}
               </StatusPill>
               <span className="handoff-side">{talking ? 'You are connected' : 'Wren is holding the line'}</span>
+              <HandoffChip status={state} />
             </div>
-            <div className="handoff-row">
-              <Avatar name={personName} src={person ? residentPhoto(person.personName, person.personType) : null} size="lg" />
-              <div>
-                <h2 id="handoff-title">{person ? `${personName} needs a person` : 'A caller needs a person'}</h2>
-                <p className="handoff-sub">
-                  {person ? `${person.direction === 'inbound' ? 'Called in' : 'Wren called'}${person.maskedPhone !== null ? ` · number ${person.maskedPhone}` : ''}` : 'Loading who is calling…'}
-                </p>
-              </div>
-            </div>
-            <div className="handoff-reason">
-              <p className="handoff-label">Why Wren is transferring</p>
-              <p>{info?.reason ?? 'Wren has not sent a reason yet.'}</p>
-            </div>
-            {info !== null && info.summary !== '' && (
-              <div className="handoff-reason">
-                <p className="handoff-label">What was said so far</p>
-                <p>{info.summary}</p>
-              </div>
-            )}
+            <HandoffBriefing
+              detail={callDetail}
+              person={personDetail}
+              reason={info?.reason ?? null}
+              reasonCode={info?.reasonCode}
+              summary={info?.summary ?? ''}
+            />
             {ringing && (
               <div className="handoff-actions">
                 <Button onClick={decline}>Decline</Button>

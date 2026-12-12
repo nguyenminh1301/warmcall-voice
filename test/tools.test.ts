@@ -132,9 +132,19 @@ describe('call tools', () => {
   });
 
   it('transfer_to_human and end_call set the pending action', async () => {
-    const out = await run('transfer_to_human', { reason: 'asked', summary: 'wants a person' });
-    expect(out.ok).toBe(true);
-    expect(ctx.pendingAction).toEqual({ type: 'handoff', reason: 'asked', summary: 'wants a person' });
+    const out = await run('transfer_to_human', {
+      reason: 'asked',
+      reasonCode: 'explicit_request',
+      summary: 'wants a person',
+    });
+    // The result carries no wording for the model to repeat to the caller.
+    expect(out).toEqual({ ok: true });
+    expect(ctx.pendingAction).toEqual({
+      type: 'handoff',
+      reason: 'asked',
+      reasonCode: 'explicit_request',
+      summary: 'wants a person',
+    });
     await run('end_call', { reason: 'goodbye' });
     expect(ctx.pendingAction).toEqual({ type: 'end', reason: 'goodbye' });
   });

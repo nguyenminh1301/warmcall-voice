@@ -1,11 +1,22 @@
 import type { FastifyInstance } from 'fastify';
 import type { GuestSessions } from '../api/guest-sessions.js';
 import type { Config } from '../config.js';
-import { insertAlert } from '../db/calls.js';
+import {
+  findCallByTwilioSid,
+  insertAlert,
+  isCallVerified,
+  parseReasonCode,
+  setHandoffRequest,
+  setHandoffStatus,
+} from '../db/calls.js';
 import type { Database } from '../db/database.js';
 import { createGuest, findOrCreateGuestByPhone } from '../db/guests.js';
 import { findPersonByPhone, getPerson, type Person } from '../db/people.js';
-import { publishHandoffRinging } from '../events/publish.js';
+import {
+  publishHandoffConnected,
+  publishHandoffRinging,
+  publishHandoffUnanswered,
+} from '../events/publish.js';
 import { findVoice } from '../relay/voices.js';
 import {
   HANGUP_TWIML,
@@ -13,6 +24,8 @@ import {
   conversationRelayTwiml,
   dialCoordinatorTwiml,
   sayAndHangupTwiml,
+  sayVoiceFor,
+  whisperTwiml,
 } from '../twilio/conversation-relay-twiml.js';
 import { verifyTwilioWebhook } from '../twilio/signature.js';
 
@@ -24,6 +37,19 @@ const NO_ONE_AVAILABLE_GREETING =
   "I'm sorry, nobody from the team could pick up right now. I've written everything down and someone will call you back soon. Is there anything else you'd like me to pass on?";
 const MAX_REASON_LENGTH = 120;
 const MAX_SUMMARY_LENGTH = 500;
+const MAX_WHISPER_SUMMARY_LENGTH = 220;
+
+/** The first sentence of a summary, shortened to a length that is quick to listen to. */
+function firstSentence(text: string): string {
+  const match = /^.*?[.!?](?=\s|$)/.exec(text.trim());
+  const sentence = (match?.[0] ?? text).trim();
+  return sentence.length > MAX_WHISPER_SUMMARY_LENGTH
+    ? `${sentence.slice(0, MAX_WHISPER_SUMMARY_LENGTH - 1).trimEnd()}…`
+    : sentence;
+}
+
+/** The sentence-ending punctuation is added when the text does not end with one. */
+const ended = (text: string): string => (/[.!?…]$/.test(text) ? text : `${text}.`);
 
 /** Keeps only the last two digits of a phone number for logging. */
 function maskPhone(value: unknown): string {
@@ -206,8 +232,14 @@ export function registerTwimlRoutes(
 
     let reason = 'unspecified';
     let summary = '';
+    let reasonCode: ReturnType<typeof parseReasonCode> = null;
     try {
-      const parsed = JSON.parse(handoffData) as { reason?: unknown; summary?: unknown };
+      const parsed = JSON.parse(handoffData) as {
+        reason?: unknown;
+        reasonCode?: unknown;
+        summary?: unknown;
+      };
+      reasonCode = parseReasonCode(parsed.reasonCode);
       if (typeof parsed.reason === 'string' && parsed.reason.trim() !== '') {
         reason = parsed.reason.trim().slice(0, MAX_REASON_LENGTH);
       }
@@ -218,48 +250,93 @@ export function registerTwimlRoutes(
       // Malformed handoff data still gets the caller a human.
     }
     const handoffSid = asString(body.CallSid);
-    const handoffCall = handoffSid
-      ? db
-          .prepare<[string], { id: number }>('SELECT id FROM calls WHERE twilio_sid = ?')
-          .get(handoffSid)
-      : undefined;
-    publishHandoffRinging(db, handoffCall?.id ?? 0, reason, summary);
-    request.log.info({ callSid: body.CallSid, reason }, 'handing off to coordinator');
+    const handoffCall = findCallByTwilioSid(db, handoffSid);
+    if (handoffCall) {
+      setHandoffRequest(db, handoffCall.id, { status: 'ringing', reason, reasonCode, summary });
+    }
+    publishHandoffRinging(db, handoffCall?.id ?? 0, reason, summary, reasonCode);
+    request.log.info({ callSid: body.CallSid, reason, reasonCode }, 'handing off to coordinator');
     const actionUrl = `https://${hostOf()}/twiml/after-dial?reason=${encodeURIComponent(reason)}`;
-    return dialCoordinatorTwiml(config.HANDOFF_DIAL_TIMEOUT_S, actionUrl);
+    const whisperUrl = `https://${hostOf()}/twiml/whisper?callSid=${encodeURIComponent(handoffSid)}`;
+    return dialCoordinatorTwiml(config.HANDOFF_DIAL_TIMEOUT_S, actionUrl, whisperUrl);
+  });
+
+  /**
+   * Played to the coordinator alone after they accept and before the caller is bridged:
+   * who is calling, whether their identity is confirmed, why, and one sentence of context.
+   */
+  app.post('/twiml/whisper', { preHandler }, (request, reply) => {
+    reply.type('text/xml');
+    const query = (request.query ?? {}) as Record<string, unknown>;
+    const call = findCallByTwilioSid(db, asString(query.callSid));
+    const sayVoice = sayVoiceFor(config.RELAY_TTS_PROVIDER, config.RELAY_VOICE);
+    if (!call) {
+      return whisperTwiml('Transfer from Wren. Connecting you now.', sayVoice);
+    }
+
+    const person = call.personId === null ? undefined : getPerson(db, call.personId);
+    const resident = person?.type === 'resident';
+    const parts: string[] = [];
+    if (call.reasonCode === 'safety') {
+      parts.push('Urgent.');
+    }
+    const name = person && hasName(person) ? person.preferredName : 'a caller';
+    if (resident) {
+      parts.push(`${name} is on the line, ${isCallVerified(db, call.id) ? 'identity confirmed' : 'identity not confirmed'}.`);
+    } else {
+      parts.push(`${name === 'a caller' ? 'A guest' : `${name}, a guest,`} is on the line.`);
+    }
+    if (call.reason && call.reason !== 'unspecified') {
+      parts.push(`Reason: ${ended(call.reason)}`);
+    }
+    if (call.summary) {
+      parts.push(ended(firstSentence(call.summary)));
+    }
+    parts.push('Connecting now.');
+
+    if (call.handoffStatus !== 'connected') {
+      setHandoffStatus(db, call.id, 'connected');
+      publishHandoffConnected(db, call.id);
+    }
+    return whisperTwiml(parts.join(' '), sayVoice);
   });
 
   app.post('/twiml/after-dial', { preHandler }, (request, reply) => {
     reply.type('text/xml');
     const body = (request.body ?? {}) as Record<string, unknown>;
+    const callSid = asString(body.CallSid);
+    const call = findCallByTwilioSid(db, callSid);
     if (asString(body.DialCallStatus) === 'completed') {
+      if (call && call.handoffStatus !== 'connected') {
+        setHandoffStatus(db, call.id, 'connected');
+        publishHandoffConnected(db, call.id);
+      }
       return HANGUP_TWIML;
     }
 
     const query = (request.query ?? {}) as Record<string, unknown>;
     const reason = asString(query.reason).slice(0, MAX_REASON_LENGTH) || 'unspecified';
-    const callSid = asString(body.CallSid);
-    const call = callSid
-      ? db
-          .prepare<[string], { id: number; person_id: number | null; direction: string }>(
-            'SELECT id, person_id, direction FROM calls WHERE twilio_sid = ?',
-          )
-          .get(callSid)
-      : undefined;
 
     const params: Record<string, string> = {
       direction: call?.direction ?? 'inbound',
       purpose: 'no_one_available',
       handoffReason: reason,
     };
-    if (call?.person_id != null) {
-      params.personId = String(call.person_id);
+    if (call) {
+      setHandoffStatus(db, call.id, 'unanswered');
+      publishHandoffUnanswered(db, call.id, reason);
+    }
+    const person = call?.personId == null ? undefined : getPerson(db, call.personId);
+    if (call && person) {
+      params.personId = String(person.id);
+      // The caller was promised a call back, so the alert is a task for a person to do.
       insertAlert(db, {
-        personId: call.person_id,
+        personId: person.id,
         callId: call.id,
-        level: 'attention',
-        reason: `Handoff not answered: ${reason}`,
+        level: call.reasonCode === 'safety' ? 'urgent' : 'attention',
+        reason: `Call back ${person.preferredName}: ${reason}`,
         quote: '',
+        kind: 'callback',
       });
     } else {
       request.log.warn({ callSid }, 'unanswered handoff for a call without a person');

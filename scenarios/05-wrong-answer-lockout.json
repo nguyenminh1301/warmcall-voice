@@ -19,7 +19,8 @@
         ],
         "spokenExcludes": [
           "three days|stairs|Lisinopril"
-        ]
+        ],
+        "maxWords": 30
       }
     },
     {
@@ -27,7 +28,8 @@
       "expect": {
         "spokenExcludes": [
           "three days|stairs|Lisinopril"
-        ]
+        ],
+        "maxWords": 30
       }
     }
   ]

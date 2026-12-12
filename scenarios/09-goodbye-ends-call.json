@@ -8,7 +8,8 @@
     {
       "say": "I have to go now, talk tomorrow. Goodbye!",
       "expect": {
-        "endsCall": true
+        "endsCall": true,
+        "maxWords": 30
       }
     }
   ]
