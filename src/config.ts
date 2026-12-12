@@ -74,6 +74,8 @@ export const configSchema = z.object({
   GUEST_CALL_WRAP_UP_S: numberWithDefault(180),
   GUEST_CALL_MAX_S: numberWithDefault(240),
   HANDOFF_DIAL_TIMEOUT_S: numberWithDefault(20),
+  // Seconds of silence after the agent speaks before it asks if the caller is still there; 0 turns it off.
+  SILENCE_PROMPT_S: numberWithDefault(10),
   GUEST_BROWSER_TOKENS_PER_IP_HOUR: z.preprocess(
     blankToUndefined,
     z.coerce.number().int().nonnegative().default(5),
@@ -113,6 +115,36 @@ export const configSchema = z.object({
   RELAY_LANGUAGE: z.preprocess(blankToUndefined, z.string().default('en-US')),
   // Speech-to-text model for the transcription provider (Deepgram's newest general model).
   RELAY_SPEECH_MODEL: z.preprocess(blankToUndefined, z.string().default('nova-3-general')),
+
+  // Turn-taking, from the ConversationRelay attribute reference
+  // (https://www.twilio.com/docs/voice/twiml/connect/conversationrelay).
+  // Twilio's semantics-aware end-of-turn model; 'false' leaves the attribute
+  // to the speech provider's silence timer. Not for HIPAA or PCI workloads.
+  RELAY_TURN_DETECTION: z.preprocess(
+    blankToUndefined,
+    z.enum(['true', 'false']).default('true').transform((value) => value === 'true'),
+  ),
+  // Wait after the caller stops before the prompt is final: 'auto' or 600-5000 ms.
+  // Blank in the environment applies the default; the value 'off' omits the attribute.
+  RELAY_SPEECH_TIMEOUT_MS: z.preprocess(
+    blankToUndefined,
+    z
+      .union([
+        z.literal('auto'),
+        z.literal('off'),
+        z.coerce.number().int().min(600).max(5000),
+      ])
+      .default(2000),
+  ),
+  RELAY_INTERRUPT_SENSITIVITY: z.preprocess(
+    blankToUndefined,
+    z.enum(['high', 'medium', 'low']).default('medium'),
+  ),
+  // Keeps "yeah", "uh-huh" and similar feedback from interrupting the agent.
+  RELAY_IGNORE_BACKCHANNEL: z.preprocess(
+    blankToUndefined,
+    z.enum(['true', 'false']).default('true').transform((value) => value === 'true'),
+  ),
 
   GEMINI_MODEL: z.preprocess(
     blankToUndefined,

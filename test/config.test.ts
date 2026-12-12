@@ -67,6 +67,14 @@ describe('loadConfig', () => {
     expect(config.DEEPSEEK_MODEL).toBe('deepseek-chat');
   });
 
+  it('checks on a silent caller after 10 seconds by default and accepts 0 to turn it off', () => {
+    expect(loadConfig({}).SILENCE_PROMPT_S).toBe(10);
+    expect(loadConfig({ SILENCE_PROMPT_S: '' }).SILENCE_PROMPT_S).toBe(10);
+    expect(loadConfig({ SILENCE_PROMPT_S: '0' }).SILENCE_PROMPT_S).toBe(0);
+    expect(loadConfig({ SILENCE_PROMPT_S: '15' }).SILENCE_PROMPT_S).toBe(15);
+    expect(() => loadConfig({ SILENCE_PROMPT_S: '-1' })).toThrow();
+  });
+
   it('keeps outbound calls off by default and applies call-flow defaults', () => {
     const config = loadConfig({});
 
@@ -115,5 +123,20 @@ describe('loadConfig', () => {
     expect(loadConfig({}).TWILIO_BALANCE_OVERRIDE_USD).toBeUndefined();
     expect(loadConfig({ TWILIO_BALANCE_OVERRIDE_USD: '' }).TWILIO_BALANCE_OVERRIDE_USD).toBeUndefined();
     expect(loadConfig({ TWILIO_BALANCE_OVERRIDE_USD: '3.5' }).TWILIO_BALANCE_OVERRIDE_USD).toBe(3.5);
+  });
+
+  it('applies turn-taking defaults and validates their allowed values', () => {
+    const config = loadConfig({});
+    expect(config.RELAY_TURN_DETECTION).toBe(true);
+    expect(config.RELAY_SPEECH_TIMEOUT_MS).toBe(2000);
+    expect(config.RELAY_INTERRUPT_SENSITIVITY).toBe('medium');
+    expect(config.RELAY_IGNORE_BACKCHANNEL).toBe(true);
+    expect(loadConfig({ RELAY_SPEECH_TIMEOUT_MS: '' }).RELAY_SPEECH_TIMEOUT_MS).toBe(2000);
+    expect(loadConfig({ RELAY_SPEECH_TIMEOUT_MS: 'auto' }).RELAY_SPEECH_TIMEOUT_MS).toBe('auto');
+    expect(loadConfig({ RELAY_SPEECH_TIMEOUT_MS: '1500' }).RELAY_SPEECH_TIMEOUT_MS).toBe(1500);
+    expect(loadConfig({ RELAY_TURN_DETECTION: 'false' }).RELAY_TURN_DETECTION).toBe(false);
+    expect(() => loadConfig({ RELAY_SPEECH_TIMEOUT_MS: '300' })).toThrow(/RELAY_SPEECH_TIMEOUT_MS/);
+    expect(() => loadConfig({ RELAY_SPEECH_TIMEOUT_MS: '9000' })).toThrow(/RELAY_SPEECH_TIMEOUT_MS/);
+    expect(() => loadConfig({ RELAY_INTERRUPT_SENSITIVITY: 'max' })).toThrow(/RELAY_INTERRUPT_SENSITIVITY/);
   });
 });

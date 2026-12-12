@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { callbackMessage, normalizeNanpPhone } from '../web/src/pages/live/callback.js';
-import { applyCallEvent, buildTimeline, formatClock, markInterrupted, splitHeard, upsertTurn } from '../web/src/pages/live/format.js';
+import { applyCallEvent, buildTimeline, describeTool, formatClock, markInterrupted, splitHeard, upsertTurn } from '../web/src/pages/live/format.js';
 import { handoffChipInfo, isCallerVerified, lastCallerQuote, reasonCodeInfo, wrenActions } from '../web/src/pages/live/handoff.js';
 import { describeCallError } from '../web/src/pages/live/messages.js';
 import type { CallDetailResponse, TurnItem } from '../src/shared/api-types.js';
@@ -127,5 +127,31 @@ describe('handoff helpers', () => {
     const unanswered = applyCallEvent(ringing, { event: 'handoff.unanswered', data: { callId: 7, reason: 'x' } });
     expect(unanswered.call.handoffStatus).toBe('unanswered');
     expect(applyCallEvent(ringing, { event: 'handoff.connected', data: { callId: 8 } })).toBe(ringing);
+  });
+});
+
+describe('describeTool', () => {
+  it('describes each tool in plain language without raw data or tool names', () => {
+    const lines = [
+      describeTool({ name: 'add_note', output: { ok: true } }),
+      describeTool({ name: 'schedule_call', output: { ok: true, spoken: 'Sunday at 6:00 AM' } }),
+      describeTool({ name: 'flag_concern', output: { ok: true } }),
+      describeTool({ name: 'transfer_to_human', output: { ok: true } }),
+      describeTool({ name: 'verify_identity', output: { verified: true } }),
+      describeTool({ name: 'verify_identity', output: { verified: false } }),
+      describeTool({ name: 'end_call', output: { ok: true } }),
+      describeTool({ name: 'something_new', output: { secret: 1 } }),
+    ];
+    expect(lines).toEqual([
+      'Noted for the care team',
+      'Booked a call for Sunday at 6:00 AM',
+      'Raised a concern',
+      'Asked for a person — connecting',
+      'Checked identity: confirmed',
+      'Checked identity: not confirmed',
+      'Ended the call',
+      'Did something behind the scenes',
+    ]);
+    for (const line of lines) expect(line).not.toMatch(/[{}_]/);
   });
 });

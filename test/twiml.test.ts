@@ -161,6 +161,9 @@ describe('POST /twiml/inbound', () => {
       expect(response.body).toContain('<Parameter name="direction" value="inbound"/>');
       expect(response.body).toContain('<Parameter name="purpose" value="inbound"/>');
       expect(response.body).toContain(`<Parameter name="personId" value="${String(margaret?.id)}"/>`);
+      expect(response.body).toContain(
+        '<Parameter name="greeting" value="Hi Margaret, it&apos;s Wren from Sunrise Care. How are you doing today?"/>',
+      );
       expect(response.body).toContain('hints="');
     });
 
@@ -254,8 +257,8 @@ describe('POST /twiml/inbound', () => {
       });
     }
 
-    function outbound(url: string, signedUrl = url) {
-      const form = { CallSid: 'CA9', To: '+14155550100' };
+    function outbound(url: string, signedUrl = url, extra: Record<string, string> = {}) {
+      const form = { CallSid: 'CA9', To: '+14155550100', ...extra };
       return app.inject({
         method: 'POST',
         url,
@@ -316,6 +319,60 @@ describe('POST /twiml/inbound', () => {
 
       const noName = await outbound(`/twiml/outbound?scheduledCallId=${String(schedule(anonymous))}`);
       expect(noName.body).toContain('welcomeGreeting="Hi, it&apos;s Wren');
+    });
+
+    it('leaves a short fixed message on an answering machine and marks the call voicemail', async () => {
+      startWithDb();
+      const margaret = db
+        .prepare("SELECT id FROM people WHERE full_name = 'Margaret Ellis'")
+        .get() as { id: number };
+      for (const answeredBy of ['machine_end_beep', 'machine_end_silence', 'machine_end_other', 'fax']) {
+        const id = schedule(margaret.id);
+        const response = await outbound(`/twiml/outbound?scheduledCallId=${String(id)}`, undefined, {
+          AnsweredBy: answeredBy,
+        });
+        expect(response.statusCode).toBe(200);
+        expect(response.body).toContain(
+          '<Say>Hi Margaret, it&apos;s Wren from Sunrise Care with your check-in. I&apos;ll try again later. Take care.</Say><Hangup/>',
+        );
+        expect(response.body).not.toContain('ConversationRelay');
+        expect(
+          db.prepare('SELECT last_status FROM scheduled_calls WHERE id = ?').get(id),
+        ).toEqual({ last_status: 'voicemail' });
+      }
+    });
+
+    it('keeps health words out of a guest voicemail message', async () => {
+      startWithDb();
+      const guest = Number(
+        db
+          .prepare(
+            `INSERT INTO people (type, full_name, preferred_name, phone_e164, timezone, default_call_time, created_at)
+             VALUES ('guest', 'Sam', 'Sam', '+14155550123', 'America/New_York', '10:00', ?)`,
+          )
+          .run(new Date().toISOString()).lastInsertRowid,
+      );
+      const response = await outbound(`/twiml/outbound?scheduledCallId=${String(schedule(guest))}`, undefined, {
+        AnsweredBy: 'machine_end_beep',
+      });
+      expect(response.body).toContain('<Say>Hi Sam, it&apos;s Wren from Sunrise Care, returning your call.');
+      expect(response.body).not.toMatch(/check-in|health|medic/i);
+      expect(response.body).toContain('<Hangup/>');
+    });
+
+    it.each(['human', 'unknown', 'machine_start'])('talks to the caller when AnsweredBy is %s', async (answeredBy) => {
+      startWithDb();
+      const margaret = db
+        .prepare("SELECT id FROM people WHERE full_name = 'Margaret Ellis'")
+        .get() as { id: number };
+      const id = schedule(margaret.id);
+      const response = await outbound(`/twiml/outbound?scheduledCallId=${String(id)}`, undefined, {
+        AnsweredBy: answeredBy,
+      });
+      expect(response.body).toContain('ConversationRelay');
+      expect(db.prepare('SELECT last_status FROM scheduled_calls WHERE id = ?').get(id)).toEqual({
+        last_status: null,
+      });
     });
 
     it('hangs up for an unknown scheduled call', async () => {

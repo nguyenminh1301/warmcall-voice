@@ -63,6 +63,8 @@ services:
         sync: false
       - key: HANDOFF_DIAL_TIMEOUT_S
         sync: false
+      - key: SILENCE_PROMPT_S
+        sync: false
       - key: GUEST_BROWSER_TOKENS_PER_IP_HOUR
         sync: false
       - key: GUEST_BROWSER_CALLS_DAILY_CAP
@@ -78,6 +80,14 @@ services:
       - key: RELAY_LANGUAGE
         sync: false
       - key: RELAY_SPEECH_MODEL
+        sync: false
+      - key: RELAY_TURN_DETECTION
+        sync: false
+      - key: RELAY_SPEECH_TIMEOUT_MS
+        sync: false
+      - key: RELAY_INTERRUPT_SENSITIVITY
+        sync: false
+      - key: RELAY_IGNORE_BACKCHANNEL
         sync: false
       - key: GEMINI_MODEL
         sync: false

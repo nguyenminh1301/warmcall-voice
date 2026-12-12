@@ -12,4 +12,11 @@ export const CANNED = {
   /** Spoken when the call is ending but the model said nothing in that reply. */
   goodbye: 'Take care. Goodbye.',
   bridge: BRIDGE_LINE,
+  /** First gentle check after the caller has been silent for a while. */
+  stillThere: 'Are you still there?',
+  /** Second check, a little softer. */
+  stillThereAgain: "I'm still here whenever you're ready.",
+  /** Closes the call when both checks went unanswered. */
+  silenceGoodbye:
+    "I can't hear you, so I'll let you go for now. You can call me any time. Take care, goodbye.",
 } as const;

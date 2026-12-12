@@ -32,6 +32,9 @@ export function createTwilioDialer(config: Config): Dialer {
         statusCallback: `${base}/twilio/status?scheduledCallId=${scheduledCallId}`,
         statusCallbackEvent: ['initiated', 'ringing', 'answered', 'completed'],
         statusCallbackMethod: 'POST',
+        // Wait for the greeting to finish so a voicemail is told apart before the agent speaks.
+        machineDetection: 'DetectMessageEnd',
+        asyncAmd: 'false',
         timeLimit: timeLimitS,
         timeout: 30,
       });

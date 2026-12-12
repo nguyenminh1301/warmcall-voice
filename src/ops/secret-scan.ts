@@ -33,6 +33,12 @@ export function isEnvFile(path: string): boolean {
  * Scans `git log -p` output line by line. Only added lines are checked, and
  * each pattern is reported once per file and commit.
  */
+/**
+ * The scanner's own tests contain fake key shapes on purpose (headers and
+ * placeholder strings, no real key material); scanning them would always fail.
+ */
+const FIXTURE_FILES = new Set(['test/secret-scan.test.ts']);
+
 export async function scanPatchLines(lines: AsyncIterable<string>): Promise<SecretHit[]> {
   const hits: SecretHit[] = [];
   const seen = new Set<string>();
@@ -44,7 +50,7 @@ export async function scanPatchLines(lines: AsyncIterable<string>): Promise<Secr
       file = '';
     } else if (line.startsWith('diff --git ')) {
       file = line.slice(line.lastIndexOf(' b/') + 3);
-    } else if (line.startsWith('+') && !line.startsWith('+++')) {
+    } else if (line.startsWith('+') && !line.startsWith('+++') && !FIXTURE_FILES.has(file)) {
       for (const pattern of SECRET_PATTERNS) {
         if (!pattern.regex.test(line)) continue;
         const key = `${commit}|${file}|${pattern.name}`;

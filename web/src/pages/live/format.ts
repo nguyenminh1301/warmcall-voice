@@ -40,6 +40,37 @@ export function summarizeValue(value: unknown, max = 140): string {
   return text.length > max ? `${text.slice(0, max - 1)}…` : text;
 }
 
+function field(value: unknown, key: string): unknown {
+  return typeof value === 'object' && value !== null ? (value as Record<string, unknown>)[key] : undefined;
+}
+
+/** One short plain-language line for a tool event; never raw data or the tool's name. */
+export function describeTool(tool: Pick<ToolItem, 'name' | 'output'>): string {
+  const ok = field(tool.output, 'ok') !== false;
+  switch (tool.name) {
+    case 'add_note':
+    case 'save_guest_details':
+      return ok ? 'Noted for the care team' : 'Tried to note something, but it did not save';
+    case 'schedule_call': {
+      const spoken = field(tool.output, 'spoken');
+      if (!ok) return 'Tried to book a call, but it did not go through';
+      return typeof spoken === 'string' && spoken !== '' ? `Booked a call for ${spoken}` : 'Booked a call';
+    }
+    case 'schedule_guest_callback':
+      return ok ? 'Booked a callback' : 'Could not book a callback';
+    case 'flag_concern':
+      return 'Raised a concern';
+    case 'transfer_to_human':
+      return 'Asked for a person — connecting';
+    case 'verify_identity':
+      return `Checked identity: ${field(tool.output, 'verified') === true ? 'confirmed' : 'not confirmed'}`;
+    case 'end_call':
+      return 'Ended the call';
+    default:
+      return 'Did something behind the scenes';
+  }
+}
+
 /** Inserts a turn, or replaces the turn with the same index, keeping the list ordered by index. */
 export function upsertTurn(turns: TurnItem[], turn: TurnItem): TurnItem[] {
   const next = turns.filter((t) => !(t.idx === turn.idx && t.role === turn.role));
