@@ -22,3 +22,4 @@ All notable changes to this project are documented here.
 
 - The default call voice is Google `en-US-Chirp3-HD-Leda`, chosen in browser listening tests over Amazon and ElevenLabs voices.
 - The relay WebSocket logs each incoming frame (type, and the recognized text of prompts) and the socket close code, so a call that gets no replies shows whether speech reached the server.
+- Local Graphify index output in `graphify-out/` is ignored by Git; it holds machine-specific paths and caches.
