@@ -272,7 +272,7 @@ Sections:
 - "Call now" button (admin only, to avoid abuse).
 - Coordinator softphone that rings on handoff and shows the reason and summary.
 
-Visual design is left to the builder; the dashboard should look like a finished product.
+Visual design is left to the builder; the dashboard should look like a finished product. The current visual specification is `docs/WEB_REDESIGN.md`.
 
 ## 16. Data model (SQLite)
 
