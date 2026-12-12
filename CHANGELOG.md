@@ -19,6 +19,7 @@ All notable changes to this project are documented here.
 - Browser call page at `/call` for voice listening tests: an admin-token-protected `POST /api/voice-token` issues short-lived Twilio Voice tokens, and the caller can pick a text-to-speech voice from a fixed allowlist.
 - SQLite database (better-sqlite3) with migrations for people, memory, scheduled calls, calls, turns, tool events, notes, alerts and LLM usage, seeded on first boot with six fictional residents and their past calls; the demo resident takes `DEMO_RESIDENT_PHONE`, and verification answers are stored as scrypt hashes.
 - LLM provider registry and health tracking for the router: per-minute and per-day request counters with a reserve of the Gemini daily quota kept for real calls, cooldowns that honor `Retry-After` and double on repeated failures with a single probe request afterwards, a rolling median time to first token, and a daily spend cap that also keeps the paid provider out of developer tests.
+- LLM router streaming: ranks providers by stickiness within a call, rolling time to first token and priority; starts a second provider when the first gives no token within `LLM_HEDGE_MS` and keeps whichever answers first (a losing attempt can never run a tool); continues a reply on the next provider when a stream dies mid-sentence; and reports per-attempt latency, tokens and cost.
 
 ### Changed
 
