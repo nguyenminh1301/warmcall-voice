@@ -86,6 +86,21 @@ export function isMutualGoodbye(userText: string, replyText: string): boolean {
   return FAREWELL.test(userText) && FAREWELL.test(replyText);
 }
 
+const FILLER_WORDS = new Set(['hm', 'hmm', 'hmmm', 'mm', 'mmm', 'mhm', 'mmhm', 'mmhmm', 'uh', 'uhh', 'um', 'umm', 'er', 'erm', 'ah', 'eh', 'huh', 'uhhuh', 'uhuh']);
+
+/**
+ * True when the text holds only hesitation sounds ("hmm", "uh", "um", "uh-huh", "erm"),
+ * ignoring case and punctuation. These do not start a reply.
+ */
+export function isFiller(text: string): boolean {
+  const words = text
+    .toLowerCase()
+    .replace(/[^a-z\s-]/g, ' ')
+    .split(/\s+/)
+    .filter((word) => word !== '');
+  return words.length > 0 && words.every((word) => FILLER_WORDS.has(word.replace(/-/g, '')));
+}
+
 /** Punctuation ending a clause, with the whitespace that follows it. */
 const CLAUSE_BOUNDARY = /[,.;:?!]\s+/g;
 /** Buffered router text is sent at the latest once it reaches this many characters. */
@@ -118,6 +133,8 @@ export class RelaySession {
   private nextIdx = 0;
   private consecutiveFailures = 0;
   private lastUserText = '';
+  /** Filler heard since the last reply; it is joined to the next prompt. */
+  private heldFiller = '';
   private ended = false;
   private cancelEnd: (() => void) | undefined;
 
@@ -153,7 +170,13 @@ export class RelaySession {
         return;
       case 'prompt':
         if (!message.last) return;
-        await this.respond(message.voicePrompt, true);
+        if (isFiller(message.voicePrompt)) {
+          // A hesitation is not a turn: keep it for the next prompt and let any reply continue.
+          this.heldFiller = `${this.heldFiller} ${message.voicePrompt.trim()}`.trim();
+          this.log('relay.filler_held', { length: message.voicePrompt.length });
+          return;
+        }
+        await this.respond(this.takeFiller(message.voicePrompt), true);
         return;
       case 'interrupt':
         this.interrupt(message.utteranceUntilInterrupt);
@@ -166,6 +189,23 @@ export class RelaySession {
         this.log('relay.error', { description: message.description });
         return;
     }
+  }
+
+  private takeFiller(text: string): string {
+    const joined = this.heldFiller === '' ? text : `${this.heldFiller} ${text}`;
+    this.heldFiller = '';
+    return joined;
+  }
+
+  /**
+   * Records a line the relay spoke on its own (the welcome greeting) as the first
+   * assistant turn, and tells the model it was said. Empty text is ignored.
+   */
+  recordGreeting(text: string): void {
+    const line = text.trim();
+    if (line === '') return;
+    this.messages.push({ role: 'assistant', content: line });
+    this.emit({ role: 'assistant', text: line, interrupted: false, hedged: false, fallback: false });
   }
 
   /** Aborts any in-flight reply; call when the socket closes. */
@@ -191,6 +231,8 @@ export class RelaySession {
   }
 
   private emit(turn: Omit<TurnRecord, 'idx'>): void {
+    // An empty turn (a reply that only called a tool) is never stored or published.
+    if (turn.text.trim() === '') return;
     const record: TurnRecord = { idx: this.nextIdx++, ...turn };
     this.opts.onTurn?.(record);
   }

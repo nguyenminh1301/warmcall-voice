@@ -116,4 +116,19 @@ describe('loadConfig', () => {
     expect(loadConfig({ TWILIO_BALANCE_OVERRIDE_USD: '' }).TWILIO_BALANCE_OVERRIDE_USD).toBeUndefined();
     expect(loadConfig({ TWILIO_BALANCE_OVERRIDE_USD: '3.5' }).TWILIO_BALANCE_OVERRIDE_USD).toBe(3.5);
   });
+
+  it('applies turn-taking defaults and validates their allowed values', () => {
+    const config = loadConfig({});
+    expect(config.RELAY_TURN_DETECTION).toBe(true);
+    expect(config.RELAY_SPEECH_TIMEOUT_MS).toBe(2000);
+    expect(config.RELAY_INTERRUPT_SENSITIVITY).toBe('medium');
+    expect(config.RELAY_IGNORE_BACKCHANNEL).toBe(true);
+    expect(loadConfig({ RELAY_SPEECH_TIMEOUT_MS: '' }).RELAY_SPEECH_TIMEOUT_MS).toBe(2000);
+    expect(loadConfig({ RELAY_SPEECH_TIMEOUT_MS: 'auto' }).RELAY_SPEECH_TIMEOUT_MS).toBe('auto');
+    expect(loadConfig({ RELAY_SPEECH_TIMEOUT_MS: '1500' }).RELAY_SPEECH_TIMEOUT_MS).toBe(1500);
+    expect(loadConfig({ RELAY_TURN_DETECTION: 'false' }).RELAY_TURN_DETECTION).toBe(false);
+    expect(() => loadConfig({ RELAY_SPEECH_TIMEOUT_MS: '300' })).toThrow(/RELAY_SPEECH_TIMEOUT_MS/);
+    expect(() => loadConfig({ RELAY_SPEECH_TIMEOUT_MS: '9000' })).toThrow(/RELAY_SPEECH_TIMEOUT_MS/);
+    expect(() => loadConfig({ RELAY_INTERRUPT_SENSITIVITY: 'max' })).toThrow(/RELAY_INTERRUPT_SENSITIVITY/);
+  });
 });

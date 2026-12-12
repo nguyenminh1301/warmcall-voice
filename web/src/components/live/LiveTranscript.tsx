@@ -4,7 +4,7 @@ import { LatencyBar } from '../LatencyBar';
 import { StatusPill } from '../StatusPill';
 import { ToolEvent } from '../ToolEvent';
 import { TranscriptTurn } from '../TranscriptTurn';
-import { buildTimeline, formatTimeOfDay, splitHeard, summarizeValue } from '../../pages/live/format';
+import { buildTimeline, describeTool, formatTimeOfDay, splitHeard } from '../../pages/live/format';
 import './live.css';
 
 interface LiveTranscriptProps {
@@ -16,6 +16,8 @@ interface LiveTranscriptProps {
   follow?: boolean;
   /** Show per-reply latency, provider and hedge or fallback badges. */
   showLatency?: boolean;
+  /** Show one plain-language line per tool; the public guest view turns it off. */
+  showTools?: boolean;
 }
 
 /** Latency under the agent bubble: time to first word, the rest of the reply, provider and badges. */
@@ -42,9 +44,11 @@ export function ReplyLatency({ turn }: { turn: TurnItem }) {
   );
 }
 
-export function LiveTranscript({ turns, tools, callerLabel, follow = false, showLatency = true }: LiveTranscriptProps) {
+export function LiveTranscript({ turns, tools, callerLabel, follow = false, showLatency = true, showTools = true }: LiveTranscriptProps) {
   const end = useRef<HTMLDivElement | null>(null);
-  const timeline = buildTimeline(turns, tools);
+  const timeline = buildTimeline(turns, showTools ? tools : []).filter(
+    (entry) => entry.kind === 'tool' || entry.turn.text.trim() !== '',
+  );
   const count = timeline.length;
 
   useEffect(() => {
@@ -59,12 +63,9 @@ export function LiveTranscript({ turns, tools, callerLabel, follow = false, show
     <div className="live-transcript" role="log" aria-live="polite" aria-label="Call transcript">
       {timeline.map((entry) => {
         if (entry.kind === 'tool') {
-          const preview = summarizeValue(entry.tool.output);
           return (
             <div key={`tool-${String(entry.index)}`} className="live-tool">
-              <ToolEvent name={entry.tool.name} time={formatTimeOfDay(entry.tool.at)}>
-                {preview !== '' ? preview : undefined}
-              </ToolEvent>
+              <ToolEvent time={formatTimeOfDay(entry.tool.at)}>{describeTool(entry.tool)}</ToolEvent>
             </div>
           );
         }

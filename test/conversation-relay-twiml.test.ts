@@ -44,6 +44,44 @@ describe('conversationRelayTwiml', () => {
     expect(xml).not.toContain('<b>');
   });
 
+  it('emits the turn-taking attributes and passes the greeting as a parameter', () => {
+    const xml = conversationRelayTwiml({
+      config,
+      host: 'example.test',
+      welcomeGreeting: "Hi, it's Wren",
+      params: {},
+      hints: [],
+      actionPath: '/twiml/after-relay',
+    });
+
+    expect(xml).toContain('interruptSensitivity="medium"');
+    expect(xml).toContain('ignoreBackchannel="true"');
+    expect(xml).toContain('turnDetection="true"');
+    expect(xml).toContain('speechTimeout="2000"');
+    expect(xml).toContain('<Parameter name="greeting" value="Hi, it&apos;s Wren"/>');
+  });
+
+  it('follows the turn-taking configuration and can omit the speech timeout', () => {
+    const xml = conversationRelayTwiml({
+      config: loadConfig({
+        RELAY_TURN_DETECTION: 'false',
+        RELAY_SPEECH_TIMEOUT_MS: 'off',
+        RELAY_INTERRUPT_SENSITIVITY: 'low',
+        RELAY_IGNORE_BACKCHANNEL: 'false',
+      }),
+      host: 'example.test',
+      welcomeGreeting: 'Hi',
+      params: {},
+      hints: [],
+      actionPath: '/twiml/after-relay',
+    });
+
+    expect(xml).toContain('turnDetection="false"');
+    expect(xml).toContain('interruptSensitivity="low"');
+    expect(xml).toContain('ignoreBackchannel="false"');
+    expect(xml).not.toContain('speechTimeout');
+  });
+
   it('omits the speech model for a Google transcription provider and empty hints', () => {
     const xml = conversationRelayTwiml({
       config: loadConfig({ RELAY_TRANSCRIPTION_PROVIDER: 'Google' }),

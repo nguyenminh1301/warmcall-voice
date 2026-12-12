@@ -138,6 +138,7 @@ describe('handoff TwiML', () => {
       expect(response.statusCode).toBe(200);
       expect(response.body).toContain('<ConversationRelay');
       expect(response.body).toContain('<Parameter name="purpose" value="no_one_available"/>');
+      expect(response.body).toContain('<Parameter name="greeting" value="I&apos;m sorry, nobody from the team could pick up');
       expect(response.body).toContain('<Parameter name="handoffReason" value="chest pain"/>');
       expect(response.body).toContain(`<Parameter name="personId" value="${String(personId)}"/>`);
       expect(response.body).toContain('<Parameter name="direction" value="browser"/>');
