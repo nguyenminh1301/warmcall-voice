@@ -191,4 +191,30 @@ export class ProviderHealth {
   spentTodayUsd(entry: ProviderEntry): number {
     return this.state(entry).spentUsd;
   }
+
+  /**
+   * Read-only view of a provider for the dashboard. Unlike the routing methods it
+   * creates no state and starts no probe.
+   */
+  snapshot(entry: ProviderEntry): {
+    cooldownUntil: number | undefined;
+    medianTtftMs: number | undefined;
+    requestsToday: number;
+    spentTodayUsd: number;
+    available: boolean;
+  } {
+    const state = this.states.get(`${entry.id}/${entry.modelId}`);
+    const today = this.utcDay();
+    const cooldownUntil =
+      state?.cooldownUntil !== undefined && state.cooldownUntil > this.opts.now()
+        ? state.cooldownUntil
+        : undefined;
+    return {
+      cooldownUntil,
+      medianTtftMs: state === undefined ? undefined : this.medianTtft(entry),
+      requestsToday: state !== undefined && state.dayKey === today ? state.dayCount : 0,
+      spentTodayUsd: state !== undefined && state.spendDayKey === today ? state.spentUsd : 0,
+      available: state === undefined ? true : this.available(entry, 'conversation'),
+    };
+  }
 }

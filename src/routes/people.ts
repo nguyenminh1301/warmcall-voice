@@ -1,5 +1,5 @@
-import { timingSafeEqual } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
+import type { AdminAuth } from '../api/admin-auth.js';
 import type { Config } from '../config.js';
 import type { Database } from '../db/database.js';
 import { getPerson } from '../db/people.js';
@@ -8,17 +8,8 @@ import { buildWeeklyReport } from '../reports/weekly.js';
 export interface PeopleRouteDeps {
   config: Config;
   db: Database;
+  auth: AdminAuth;
   now?: () => Date;
-}
-
-/** Checks the bearer header against the admin token in constant time. */
-function isAdmin(header: string | undefined, adminToken: string | undefined): boolean {
-  if (!adminToken || !header?.startsWith('Bearer ')) {
-    return false;
-  }
-  const given = Buffer.from(header.slice('Bearer '.length));
-  const expected = Buffer.from(adminToken);
-  return given.length === expected.length && timingSafeEqual(given, expected);
 }
 
 interface PersonListRow {
@@ -37,11 +28,11 @@ interface PersonListRow {
  * like an unknown id.
  */
 export function registerPeopleRoutes(app: FastifyInstance, deps: PeopleRouteDeps): void {
-  const { config, db } = deps;
+  const { db, auth } = deps;
   const now = deps.now ?? (() => new Date());
 
   app.get('/api/people', (request) => {
-    const admin = isAdmin(request.headers.authorization, config.ADMIN_TOKEN);
+    const admin = auth.isAdmin(request);
     const rows = db
       .prepare<[], PersonListRow>(
         `SELECT p.id, p.type, p.full_name, p.preferred_name, p.photo,
@@ -76,7 +67,7 @@ export function registerPeopleRoutes(app: FastifyInstance, deps: PeopleRouteDeps
     if (!person) {
       return notFound();
     }
-    if (person.type === 'guest' && !isAdmin(request.headers.authorization, config.ADMIN_TOKEN)) {
+    if (person.type === 'guest' && !auth.isAdmin(request)) {
       return notFound();
     }
     return buildWeeklyReport(db, id, now());

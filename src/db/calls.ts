@@ -1,3 +1,4 @@
+import { runDbHook } from '../events/bus.js';
 import type { Database } from './database.js';
 
 export type CallDirection = 'inbound' | 'outbound' | 'browser' | 'text';
@@ -12,13 +13,15 @@ export function createCall(
     scheduledCallId?: number | null;
     /** `text` for the fake relay and scenarios; defaults to `voice`. */
     channel?: 'voice' | 'text';
+    /** Unguessable key that lets a browser guest read this call. */
+    viewKey?: string | null;
     startedAt: Date;
   },
 ): number {
   const result = db
     .prepare(
-      `INSERT INTO calls (twilio_sid, person_id, direction, status, started_at, scheduled_call_id, channel)
-       VALUES (?, ?, ?, 'in_progress', ?, ?, ?)`,
+      `INSERT INTO calls (twilio_sid, person_id, direction, status, started_at, scheduled_call_id, channel, view_key)
+       VALUES (?, ?, ?, 'in_progress', ?, ?, ?, ?)`,
     )
     .run(
       input.twilioSid ?? null,
@@ -27,6 +30,7 @@ export function createCall(
       input.startedAt.toISOString(),
       input.scheduledCallId ?? null,
       input.channel ?? 'voice',
+      input.viewKey ?? null,
     );
   return Number(result.lastInsertRowid);
 }
@@ -106,7 +110,9 @@ export function insertToolEvent(
       JSON.stringify(event.output ?? null),
       iso(event.createdAt),
     );
-  return Number(result.lastInsertRowid);
+  const id = Number(result.lastInsertRowid);
+  runDbHook(db, 'toolEventInserted', id);
+  return id;
 }
 
 export function insertNote(
@@ -155,7 +161,9 @@ export function insertAlert(
       alert.quote,
       iso(alert.createdAt),
     );
-  return Number(result.lastInsertRowid);
+  const id = Number(result.lastInsertRowid);
+  runDbHook(db, 'alertInserted', id);
+  return id;
 }
 
 export type ScheduledCallSource = 'default' | 'agent' | 'judge' | 'manual';

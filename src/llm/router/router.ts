@@ -6,6 +6,7 @@ import {
   type TextStreamPart,
   type ToolSet,
 } from 'ai';
+import type { ProviderSnapshot } from '../../shared/api-types.js';
 import type { ProviderHealth } from './health.js';
 import type { ProviderEntry, RequestMetric, RouteRequest, RouterEvent } from './types.js';
 
@@ -111,6 +112,25 @@ export class LlmRouter implements ReplyRouter {
   private readonly sticky = new Map<string, string>();
 
   constructor(private readonly opts: LlmRouterOptions) {}
+
+  /** Read-only status of every configured provider, for the model health page. */
+  snapshot(): ProviderSnapshot[] {
+    return this.opts.entries.map((entry) => {
+      const health = this.opts.health.snapshot(entry);
+      return {
+        id: entry.id,
+        model: entry.modelId,
+        classes: [...entry.classes],
+        available: health.available,
+        cooldownUntil:
+          health.cooldownUntil === undefined ? null : new Date(health.cooldownUntil).toISOString(),
+        medianTtftMs: health.medianTtftMs ?? null,
+        requestsToday: health.requestsToday,
+        rpd: entry.rpd ?? null,
+        spentTodayUsd: health.spentTodayUsd,
+      };
+    });
+  }
 
   private keyOf(entry: ProviderEntry): string {
     return `${entry.id}/${entry.modelId}`;

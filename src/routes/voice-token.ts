@@ -1,21 +1,15 @@
-import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import twilio from 'twilio';
+import type { AdminAuth } from '../api/admin-auth.js';
+import type { GuestSessions } from '../api/guest-sessions.js';
 import type { Config } from '../config.js';
+import type { Database } from '../db/database.js';
+import { findDemoResident } from '../api/demo-resident.js';
 
 const TOKEN_TTL_SECONDS = 600;
 const HOUR_MS = 60 * 60 * 1000;
 const COORDINATOR_IDENTITY = 'coordinator';
-
-/** Checks the bearer header against the admin token in constant time. */
-function isAuthorized(header: string | undefined, adminToken: string | undefined): boolean {
-  if (!adminToken || !header?.startsWith('Bearer ')) {
-    return false;
-  }
-  const given = Buffer.from(header.slice('Bearer '.length));
-  const expected = Buffer.from(adminToken);
-  return given.length === expected.length && timingSafeEqual(given, expected);
-}
 
 interface VoiceCredentials {
   accountSid: string;
@@ -60,11 +54,13 @@ function issueToken(
  * browser test call page; `{ role: 'coordinator' }` returns the coordinator
  * softphone identity, the only token that can receive calls.
  */
-export function registerVoiceTokenRoute(app: FastifyInstance, config: Config): void {
+export function registerVoiceTokenRoute(
+  app: FastifyInstance,
+  config: Config,
+  auth: AdminAuth,
+): void {
   app.post('/api/voice-token', async (request, reply) => {
-    if (!isAuthorized(request.headers.authorization, config.ADMIN_TOKEN)) {
-      return reply.code(401).send({ error: 'unauthorized' });
-    }
+    if (!auth.require(request, reply)) return reply;
 
     const credentials = voiceCredentials(config);
     if (!credentials) {
@@ -90,7 +86,11 @@ export function registerVoiceTokenRoute(app: FastifyInstance, config: Config): v
  * Identities are random `guest-` values and the token can place calls but never
  * receive them. Requests are limited per client IP per hour, in memory.
  */
-export function registerGuestVoiceTokenRoute(app: FastifyInstance, config: Config): void {
+export function registerGuestVoiceTokenRoute(
+  app: FastifyInstance,
+  config: Config,
+  deps: { db: Database; sessions: GuestSessions },
+): void {
   const issuedByIp = new Map<string, number[]>();
 
   app.post('/api/guest-voice-token', (request, reply) => {
@@ -113,7 +113,14 @@ export function registerGuestVoiceTokenRoute(app: FastifyInstance, config: Confi
     recent.push(now);
     issuedByIp.set(request.ip, recent);
 
-    const identity = `guest-${randomBytes(8).toString('hex')}`;
-    return { token: issueToken(credentials, identity, false), identity };
+    const body = (request.body ?? {}) as { as?: unknown };
+    let demoPersonId: number | null = null;
+    if (body.as === 'demo-resident') {
+      const resident = findDemoResident(deps.db, config);
+      if (!resident) return reply.code(404).send({ error: 'no demo resident' });
+      demoPersonId = resident.id;
+    }
+    const { identity, viewKey } = deps.sessions.issue(demoPersonId);
+    return { token: issueToken(credentials, identity, false), identity, viewKey };
   });
 }
