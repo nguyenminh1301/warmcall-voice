@@ -149,14 +149,26 @@ describe('LlmRouter ranking', () => {
     expect(slow.doStreamCalls).toHaveLength(0);
   });
 
-  it('counts an unknown latency as the average of the known ones, so priority breaks the tie', async () => {
+  it('tries an unmeasured provider before measured ones so it gets measured', async () => {
     const google = mockModel({ chunks: textChunks(['g']) });
     const deepseek = mockModel({ chunks: textChunks(['d']) });
     const { router, health } = setup([entryFor('google', google), entryFor('deepseek', deepseek)]);
     health.recordSuccess(entryFor('google', google), 400, 0);
 
+    expect(textOf(await collect(router.stream(request())))).toBe('d');
+  });
+
+  it('keeps an unmeasured last-resort provider behind measured ones', async () => {
+    const google = mockModel({ chunks: textChunks(['g']) });
+    const openrouter = mockModel({ chunks: textChunks(['o']) });
+    const { router, health } = setup([
+      entryFor('google', google),
+      entryFor('openrouter', openrouter, { explore: false }),
+    ]);
+    health.recordSuccess(entryFor('google', google), 900, 0);
+
     expect(textOf(await collect(router.stream(request())))).toBe('g');
-    expect(deepseek.doStreamCalls).toHaveLength(0);
+    expect(openrouter.doStreamCalls).toHaveLength(0);
   });
 
   it('orders post-call work by priority, with DeepSeek first, and never by latency', async () => {

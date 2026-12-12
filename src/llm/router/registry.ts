@@ -49,6 +49,8 @@ export function buildRegistry(config: Config): ProviderEntry[] {
       classes: ['conversation', 'dev'],
       priority: 3,
       rpd: config.OPENROUTER_RPD,
+      // Free OpenRouter models measured 2–16 s to first token: last resort only.
+      explore: false,
       paid: false,
     });
   }

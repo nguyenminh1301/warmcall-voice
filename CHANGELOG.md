@@ -30,6 +30,7 @@ All notable changes to this project are documented here.
 
 ### Changed
 
+- The router tries a provider that has no latency measurements yet before the measured ones, so a faster provider is discovered on the first live call instead of never being picked; free OpenRouter models stay a last resort until they have been measured. Seen on a real call, where DeepSeek (measured 3–5 times faster) was never tried because Gemini won every tie.
 - `LLM_SPIKE_PROVIDER` and the single-provider reply streamer are removed; replies come from the router.
 - The default call voice is Google `en-US-Chirp3-HD-Leda`, chosen in browser listening tests over Amazon and ElevenLabs voices.
 - The relay WebSocket logs each incoming frame (type, and the recognized text of prompts) and the socket close code, so a call that gets no replies shows whether speech reached the server.

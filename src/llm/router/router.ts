@@ -126,12 +126,14 @@ export class LlmRouter implements ReplyRouter {
 
     // Latency only decides live conversation turns; other classes follow priority.
     const byLatency = req.taskClass === 'conversation';
-    const known = served
-      .map((entry) => health.medianTtft(entry))
-      .filter((value): value is number => value !== undefined);
-    const average = known.length === 0 ? 0 : known.reduce((a, b) => a + b, 0) / known.length;
-    const latencyOf = (entry: ProviderEntry): number =>
-      byLatency ? (health.medianTtft(entry) ?? average) : 0;
+    // A provider without measurements is tried first so it gets measured, unless it
+    // is a last resort (explore: false), which stays behind every measured provider.
+    const latencyOf = (entry: ProviderEntry): number => {
+      if (!byLatency) return 0;
+      const median = health.medianTtft(entry);
+      if (median !== undefined) return median;
+      return entry.explore === false ? Number.POSITIVE_INFINITY : 0;
+    };
 
     const stickyKey = req.callId === undefined ? undefined : this.sticky.get(req.callId);
     return served.sort((a, b) => {
