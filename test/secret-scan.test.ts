@@ -27,6 +27,11 @@ describe('scanPatchLines', () => {
     expect(JSON.stringify(hits)).not.toContain(hex32);
   });
 
+  it('skips its own fixture file', async () => {
+    const fixture = patch('+-----BEGIN RSA PRIVATE KEY-----', 'test/secret-scan.test.ts');
+    expect(await scanPatchLines(lines(fixture))).toEqual([]);
+  });
+
   it('ignores placeholders, removed lines and context lines', async () => {
     const text = patch(`-const sid = 'AC${hex32}';\n const t = 'AC${hex32}';\n+TWILIO_AUTH_TOKEN=\n+const s = 'ACtest';`);
     expect(await scanPatchLines(lines(text))).toEqual([]);
