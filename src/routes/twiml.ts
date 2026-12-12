@@ -1,18 +1,26 @@
 import type { FastifyInstance } from 'fastify';
 import type { Config } from '../config.js';
-import { findVoice, type VoiceChoice } from '../relay/voices.js';
+import { insertAlert } from '../db/calls.js';
+import type { Database } from '../db/database.js';
+import { createGuest, findOrCreateGuestByPhone } from '../db/guests.js';
+import { findPersonByPhone, getPerson, type Person } from '../db/people.js';
+import { findVoice } from '../relay/voices.js';
+import {
+  HANGUP_TWIML,
+  buildHints,
+  conversationRelayTwiml,
+  dialCoordinatorTwiml,
+  sayAndHangupTwiml,
+} from '../twilio/conversation-relay-twiml.js';
 import { verifyTwilioWebhook } from '../twilio/signature.js';
 
-const WELCOME_GREETING = 'Hi, this is Wren from Sunrise Care. How are you doing today?';
-
-function escapeXmlAttribute(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&apos;');
-}
+const AFTER_RELAY_PATH = '/twiml/after-relay';
+const DEFAULT_GREETING = 'Hi, this is Wren from Sunrise Care. How are you doing today?';
+const UNKNOWN_CALLER_GREETING =
+  'Hi, this is Wren from Sunrise Care. This is a demo of WarmCall, a check-in caller, and everything here is fictional. What\'s your first name?';
+const NO_ONE_AVAILABLE_GREETING =
+  "I'm sorry, nobody from the team could pick up right now. I've written everything down and someone will call you back soon. Is there anything else you'd like me to pass on?";
+const MAX_REASON_LENGTH = 120;
 
 /** Keeps only the last two digits of a phone number for logging. */
 function maskPhone(value: unknown): string {
@@ -23,57 +31,201 @@ function maskPhone(value: unknown): string {
   return digits.length >= 2 ? `***${digits.slice(-2)}` : '***';
 }
 
-function buildInboundTwiml(
-  config: Config,
-  host: string,
-  voiceChoice: VoiceChoice | undefined,
-): string {
-  const ttsProvider = voiceChoice?.ttsProvider ?? config.RELAY_TTS_PROVIDER;
-  const voice = voiceChoice ? voiceChoice.voice : config.RELAY_VOICE;
-  const attributes: [string, string][] = [
-    ['url', `wss://${host}/relay`],
-    ['welcomeGreeting', WELCOME_GREETING],
-    ['ttsProvider', ttsProvider],
-  ];
-  if (voice) {
-    attributes.push(['voice', voice]);
-  }
-  attributes.push(
-    ['transcriptionProvider', config.RELAY_TRANSCRIPTION_PROVIDER],
-    ['language', config.RELAY_LANGUAGE],
-    ['interruptible', 'any'],
-  );
-  const rendered = attributes
-    .map(([name, value]) => `${name}="${escapeXmlAttribute(value)}"`)
-    .join(' ');
+const asString = (value: unknown): string => (typeof value === 'string' ? value : '');
 
-  return (
-    '<?xml version="1.0" encoding="UTF-8"?>' +
-    `<Response><Connect><ConversationRelay ${rendered}>` +
-    '<Parameter name="direction" value="inbound"/>' +
-    '</ConversationRelay></Connect></Response>'
-  );
+/** A guest who has not given a name yet is stored as "Guest". */
+const hasName = (person: Person): boolean => person.preferredName !== 'Guest';
+
+function startOfUtcDay(now: Date): string {
+  return `${now.toISOString().slice(0, 10)}T00:00:00.000Z`;
 }
 
-export function registerTwimlRoutes(app: FastifyInstance, config: Config): void {
-  app.post(
-    '/twiml/inbound',
-    { preHandler: verifyTwilioWebhook(config) },
-    async (request, reply) => {
-      // The signature check guarantees PUBLIC_BASE_URL is set.
-      const host = new URL(config.PUBLIC_BASE_URL ?? '').host;
-      const body = (request.body ?? {}) as Record<string, unknown>;
-      // Only ids from the voice allowlist are honoured; anything else is ignored.
-      const voiceChoice = findVoice(body.voice);
-      request.log.info(
-        {
-          from: maskPhone(body.From),
-          callSid: body.CallSid,
-          voiceId: voiceChoice?.id,
-        },
-        'inbound call',
+function countBrowserCallsToday(db: Database, now: Date): number {
+  const row = db
+    .prepare<[string], { n: number }>(
+      "SELECT COUNT(*) AS n FROM calls WHERE direction = 'browser' AND started_at >= ?",
+    )
+    .get(startOfUtcDay(now));
+  return row?.n ?? 0;
+}
+
+interface ScheduledCallRow {
+  id: number;
+  person_id: number;
+}
+
+/**
+ * Registers the TwiML webhooks: the inbound entry point (phone and browser),
+ * the outbound entry point for scheduled calls, and the callbacks that follow a
+ * ConversationRelay session (human handoff and its unanswered fallback).
+ */
+export function registerTwimlRoutes(app: FastifyInstance, config: Config, db: Database): void {
+  const preHandler = verifyTwilioWebhook(config);
+  // The signature check guarantees PUBLIC_BASE_URL is set.
+  const hostOf = (): string => new URL(config.PUBLIC_BASE_URL ?? '').host;
+
+  const relay = (
+    voice: ReturnType<typeof findVoice>,
+    welcomeGreeting: string,
+    params: Record<string, string>,
+  ): string =>
+    conversationRelayTwiml({
+      config,
+      host: hostOf(),
+      welcomeGreeting,
+      params,
+      voice,
+      hints: buildHints(db),
+      actionPath: AFTER_RELAY_PATH,
+    });
+
+  app.post('/twiml/inbound', { preHandler }, async (request, reply) => {
+    const body = (request.body ?? {}) as Record<string, unknown>;
+    const from = asString(body.From);
+    const now = new Date();
+    reply.type('text/xml');
+    // Only ids from the voice allowlist are honoured; anything else is ignored.
+    const voice = findVoice(body.voice);
+    request.log.info(
+      { from: from.startsWith('client:') ? from.slice(0, 14) : maskPhone(from), callSid: body.CallSid },
+      'inbound call',
+    );
+
+    if (from === 'client:coordinator') {
+      // The coordinator softphone only receives calls; it must never reach the agent.
+      return sayAndHangupTwiml('This line is not available.');
+    }
+
+    if (from.startsWith('client:spike-')) {
+      return relay(voice, DEFAULT_GREETING, { direction: 'browser', purpose: 'guest' });
+    }
+
+    if (from.startsWith('client:guest-')) {
+      if (countBrowserCallsToday(db, now) >= config.GUEST_BROWSER_CALLS_DAILY_CAP) {
+        return sayAndHangupTwiml(
+          'Thanks for trying WarmCall. We have reached the number of demo calls for today. Please try again tomorrow.',
+        );
+      }
+      const guest = createGuest(db, { now });
+      return relay(voice, UNKNOWN_CALLER_GREETING, {
+        direction: 'browser',
+        purpose: 'guest',
+        personId: String(guest.id),
+      });
+    }
+
+    const known = from.startsWith('+') ? findPersonByPhone(db, from) : undefined;
+    if (known?.type === 'resident') {
+      return relay(
+        voice,
+        `Hi ${known.preferredName}, it's Wren from Sunrise Care. How are you doing today?`,
+        { direction: 'inbound', purpose: 'inbound', personId: String(known.id) },
       );
-      return reply.type('text/xml').send(buildInboundTwiml(config, host, voiceChoice));
-    },
-  );
+    }
+
+    const guest = known ?? (from.startsWith('+') ? findOrCreateGuestByPhone(db, from, now) : createGuest(db, { now }));
+    const greeting = known && hasName(guest)
+      ? `Hi ${guest.preferredName}, it's Wren from Sunrise Care again. Good to hear from you.`
+      : UNKNOWN_CALLER_GREETING;
+    return relay(voice, greeting, {
+      direction: 'inbound',
+      purpose: 'guest',
+      personId: String(guest.id),
+    });
+  });
+
+  app.post('/twiml/outbound', { preHandler }, (request, reply) => {
+    reply.type('text/xml');
+    const query = (request.query ?? {}) as Record<string, unknown>;
+    const id = Number(asString(query.scheduledCallId));
+    const scheduled = Number.isInteger(id)
+      ? db
+          .prepare<[number], ScheduledCallRow>('SELECT id, person_id FROM scheduled_calls WHERE id = ?')
+          .get(id)
+      : undefined;
+    const person = scheduled ? getPerson(db, scheduled.person_id) : undefined;
+    if (!scheduled || !person) {
+      request.log.warn({ scheduledCallId: asString(query.scheduledCallId) }, 'outbound twiml for unknown scheduled call');
+      return HANGUP_TWIML;
+    }
+
+    const params = {
+      direction: 'outbound',
+      personId: String(person.id),
+      scheduledCallId: String(scheduled.id),
+    };
+    if (person.type === 'resident') {
+      return relay(
+        undefined,
+        `Hi ${person.preferredName}, it's Wren from Sunrise Care, calling for your check-in. Is now a good time?`,
+        { ...params, purpose: 'checkin' },
+      );
+    }
+    const name = hasName(person) ? ` ${person.preferredName}` : '';
+    return relay(
+      undefined,
+      `Hi${name}, it's Wren from Sunrise Care calling you back, like I promised. Do you have a couple of minutes?`,
+      { ...params, purpose: 'guest' },
+    );
+  });
+
+  app.post(AFTER_RELAY_PATH, { preHandler }, (request, reply) => {
+    reply.type('text/xml');
+    const body = (request.body ?? {}) as Record<string, unknown>;
+    const handoffData = asString(body.HandoffData);
+    if (asString(body.SessionStatus) !== 'ended' || handoffData === '') {
+      return HANGUP_TWIML;
+    }
+
+    let reason = 'unspecified';
+    try {
+      const parsed = JSON.parse(handoffData) as { reason?: unknown };
+      if (typeof parsed.reason === 'string' && parsed.reason.trim() !== '') {
+        reason = parsed.reason.trim().slice(0, MAX_REASON_LENGTH);
+      }
+    } catch {
+      // Malformed handoff data still gets the caller a human.
+    }
+    request.log.info({ callSid: body.CallSid, reason }, 'handing off to coordinator');
+    const actionUrl = `https://${hostOf()}/twiml/after-dial?reason=${encodeURIComponent(reason)}`;
+    return dialCoordinatorTwiml(config.HANDOFF_DIAL_TIMEOUT_S, actionUrl);
+  });
+
+  app.post('/twiml/after-dial', { preHandler }, (request, reply) => {
+    reply.type('text/xml');
+    const body = (request.body ?? {}) as Record<string, unknown>;
+    if (asString(body.DialCallStatus) === 'completed') {
+      return HANGUP_TWIML;
+    }
+
+    const query = (request.query ?? {}) as Record<string, unknown>;
+    const reason = asString(query.reason).slice(0, MAX_REASON_LENGTH) || 'unspecified';
+    const callSid = asString(body.CallSid);
+    const call = callSid
+      ? db
+          .prepare<[string], { id: number; person_id: number | null; direction: string }>(
+            'SELECT id, person_id, direction FROM calls WHERE twilio_sid = ?',
+          )
+          .get(callSid)
+      : undefined;
+
+    const params: Record<string, string> = {
+      direction: call?.direction ?? 'inbound',
+      purpose: 'no_one_available',
+      handoffReason: reason,
+    };
+    if (call?.person_id != null) {
+      params.personId = String(call.person_id);
+      insertAlert(db, {
+        personId: call.person_id,
+        callId: call.id,
+        level: 'attention',
+        reason: `Handoff not answered: ${reason}`,
+        quote: '',
+      });
+    } else {
+      request.log.warn({ callSid }, 'unanswered handoff for a call without a person');
+    }
+    return relay(undefined, NO_ONE_AVAILABLE_GREETING, params);
+  });
 }

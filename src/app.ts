@@ -11,7 +11,7 @@ import { LlmRouter, type ReplyRouter } from './llm/router/router.js';
 import { registerRelayRoute } from './relay/route.js';
 import { registerCallPageRoute } from './routes/call-page.js';
 import { registerTwimlRoutes } from './routes/twiml.js';
-import { registerVoiceTokenRoute } from './routes/voice-token.js';
+import { registerGuestVoiceTokenRoute, registerVoiceTokenRoute } from './routes/voice-token.js';
 
 export interface BuildAppOptions {
   logger?: boolean;
@@ -26,7 +26,12 @@ export interface BuildAppOptions {
  */
 export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
   const config = options.config ?? loadConfig(process.env);
-  const app = Fastify({ logger: options.logger ?? false });
+  const app = Fastify({
+    logger: options.logger ?? false,
+    // ngrok and Render sit one proxy hop in front of the app; trusting exactly one hop
+    // gives per-IP limits the caller's address without trusting client-supplied headers.
+    trustProxy: (_address: string, hop: number) => hop < 1,
+  });
 
   // Twilio webhooks are form-encoded.
   void app.register(formbody);
@@ -35,16 +40,17 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
 
   app.get('/health', () => ({ status: 'ok' }));
 
-  registerTwimlRoutes(app, config);
-  registerVoiceTokenRoute(app, config);
-  registerCallPageRoute(app);
-
   let db = options.db;
   if (db === undefined) {
     db = openDatabase(':memory:');
     seedIfEmpty(db, { now: new Date() });
   }
   const database = db;
+
+  registerTwimlRoutes(app, config, database);
+  registerVoiceTokenRoute(app, config);
+  registerGuestVoiceTokenRoute(app, config);
+  registerCallPageRoute(app);
   const router =
     options.router ??
     new LlmRouter({
