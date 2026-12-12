@@ -1,0 +1,140 @@
+import type { Database } from './database.js';
+
+// Ordered, append-only list. The index + 1 of the last applied entry is stored
+// in `PRAGMA user_version`; never edit an entry that has shipped, add a new one.
+// Timestamps are ISO-8601 UTC text.
+export const MIGRATIONS: string[] = [
+  `
+  CREATE TABLE people (
+    id INTEGER PRIMARY KEY,
+    type TEXT NOT NULL CHECK (type IN ('resident', 'guest')),
+    full_name TEXT NOT NULL,
+    preferred_name TEXT NOT NULL,
+    phone_e164 TEXT UNIQUE,
+    timezone TEXT NOT NULL,
+    default_call_time TEXT NOT NULL,
+    verification_hash TEXT,
+    photo TEXT,
+    created_at TEXT NOT NULL,
+    expires_at TEXT
+  );
+
+  CREATE TABLE memory (
+    person_id INTEGER PRIMARY KEY REFERENCES people(id) ON DELETE CASCADE,
+    profile_json TEXT NOT NULL,
+    rolling_summary TEXT NOT NULL,
+    open_items_json TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+
+  CREATE TABLE scheduled_calls (
+    id INTEGER PRIMARY KEY,
+    person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+    due_at TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    source TEXT NOT NULL CHECK (source IN ('default', 'agent', 'judge', 'manual')),
+    status TEXT NOT NULL DEFAULT 'pending'
+      CHECK (status IN ('pending', 'placed', 'done', 'cancelled', 'failed')),
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX scheduled_calls_due ON scheduled_calls(status, due_at);
+
+  CREATE TABLE calls (
+    id INTEGER PRIMARY KEY,
+    twilio_sid TEXT UNIQUE,
+    person_id INTEGER REFERENCES people(id) ON DELETE SET NULL,
+    direction TEXT NOT NULL CHECK (direction IN ('inbound', 'outbound', 'browser', 'text')),
+    status TEXT NOT NULL,
+    started_at TEXT NOT NULL,
+    ended_at TEXT,
+    duration_s INTEGER,
+    outcome TEXT,
+    summary TEXT,
+    checkin_json TEXT
+  );
+  CREATE INDEX calls_person ON calls(person_id, started_at);
+
+  CREATE TABLE turns (
+    id INTEGER PRIMARY KEY,
+    call_id INTEGER NOT NULL REFERENCES calls(id) ON DELETE CASCADE,
+    idx INTEGER NOT NULL,
+    role TEXT NOT NULL CHECK (role IN ('user', 'assistant')),
+    text TEXT NOT NULL,
+    spoken_text TEXT,
+    interrupted INTEGER NOT NULL DEFAULT 0 CHECK (interrupted IN (0, 1)),
+    provider TEXT,
+    model TEXT,
+    ttft_ms INTEGER,
+    total_ms INTEGER,
+    input_tokens INTEGER,
+    output_tokens INTEGER,
+    hedged INTEGER NOT NULL DEFAULT 0 CHECK (hedged IN (0, 1)),
+    fallback INTEGER NOT NULL DEFAULT 0 CHECK (fallback IN (0, 1)),
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX turns_call ON turns(call_id, idx);
+
+  CREATE TABLE tool_events (
+    id INTEGER PRIMARY KEY,
+    call_id INTEGER NOT NULL REFERENCES calls(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    input_json TEXT NOT NULL,
+    output_json TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  );
+
+  CREATE TABLE notes (
+    id INTEGER PRIMARY KEY,
+    person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+    call_id INTEGER REFERENCES calls(id) ON DELETE SET NULL,
+    text TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  );
+
+  CREATE TABLE alerts (
+    id INTEGER PRIMARY KEY,
+    person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+    call_id INTEGER REFERENCES calls(id) ON DELETE SET NULL,
+    level TEXT NOT NULL CHECK (level IN ('attention', 'urgent')),
+    reason TEXT NOT NULL,
+    quote TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'resolved')),
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX alerts_status ON alerts(status, created_at);
+
+  CREATE TABLE llm_usage (
+    id INTEGER PRIMARY KEY,
+    call_id INTEGER REFERENCES calls(id) ON DELETE SET NULL,
+    task_class TEXT NOT NULL,
+    provider TEXT NOT NULL,
+    model TEXT NOT NULL,
+    ttft_ms INTEGER,
+    total_ms INTEGER NOT NULL,
+    input_tokens INTEGER NOT NULL,
+    output_tokens INTEGER NOT NULL,
+    cost_usd REAL NOT NULL,
+    hedged INTEGER NOT NULL CHECK (hedged IN (0, 1)),
+    fallback INTEGER NOT NULL CHECK (fallback IN (0, 1)),
+    error TEXT,
+    created_at TEXT NOT NULL
+  );
+  `,
+];
+
+/** Applies every migration newer than the database's `user_version`. Idempotent. */
+export function migrate(db: Database): void {
+  const current = Number(db.pragma('user_version', { simple: true }));
+  if (current > MIGRATIONS.length) {
+    throw new Error(
+      `Database schema version ${current} is newer than this build (${MIGRATIONS.length}).`,
+    );
+  }
+  for (let version = current; version < MIGRATIONS.length; version += 1) {
+    const sql = MIGRATIONS[version] as string;
+    db.transaction(() => {
+      db.exec(sql);
+      db.pragma(`user_version = ${version + 1}`);
+    })();
+  }
+}
