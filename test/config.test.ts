@@ -67,6 +67,19 @@ describe('loadConfig', () => {
     expect(config.DEEPSEEK_MODEL).toBe('deepseek-chat');
   });
 
+  it('keeps outbound calls off by default and applies call-flow defaults', () => {
+    const config = loadConfig({});
+
+    expect(config.OUTBOUND_CALLS_ENABLED).toBe(false);
+    expect(config.RELAY_SPEECH_MODEL).toBe('nova-3-general');
+    expect(config.CALL_WRAP_UP_S).toBe(300);
+    expect(config.CALL_MAX_S).toBe(420);
+    expect(config.GUEST_CALL_MAX_S).toBe(240);
+    expect(config.HANDOFF_DIAL_TIMEOUT_S).toBe(20);
+    expect(loadConfig({ OUTBOUND_CALLS_ENABLED: 'true' }).OUTBOUND_CALLS_ENABLED).toBe(true);
+    expect(() => loadConfig({ OUTBOUND_CALLS_ENABLED: 'yes' })).toThrow(/OUTBOUND_CALLS_ENABLED/);
+  });
+
   it('treats blank voice settings as unset', () => {
     const config = loadConfig({ RELAY_TTS_PROVIDER: '', RELAY_VOICE: ' ' });
 

@@ -51,6 +51,32 @@ export const configSchema = z.object({
   ),
   DEEPSEEK_DAILY_SPEND_CAP_USD: numberWithDefault(0.5),
 
+  // Call flows. Outbound dialing stays off until explicitly enabled, so a
+  // development server never places a paid call on its own.
+  OUTBOUND_CALLS_ENABLED: z.preprocess(
+    blankToUndefined,
+    z.enum(['true', 'false']).default('false').transform((value) => value === 'true'),
+  ),
+  SCHEDULER_TICK_S: numberWithDefault(60),
+  OUTBOUND_RETRY_DELAY_S: numberWithDefault(600),
+  OUTBOUND_MAX_RETRIES: z.preprocess(
+    blankToUndefined,
+    z.coerce.number().int().nonnegative().default(2),
+  ),
+  CALL_WRAP_UP_S: numberWithDefault(300),
+  CALL_MAX_S: numberWithDefault(420),
+  GUEST_CALL_WRAP_UP_S: numberWithDefault(180),
+  GUEST_CALL_MAX_S: numberWithDefault(240),
+  HANDOFF_DIAL_TIMEOUT_S: numberWithDefault(20),
+  GUEST_BROWSER_TOKENS_PER_IP_HOUR: z.preprocess(
+    blankToUndefined,
+    z.coerce.number().int().nonnegative().default(5),
+  ),
+  GUEST_BROWSER_CALLS_DAILY_CAP: z.preprocess(
+    blankToUndefined,
+    z.coerce.number().int().nonnegative().default(40),
+  ),
+
   // LLM router: hedging, cooldowns, rolling TTFT window and provider quotas.
   LLM_HEDGE_MS: numberWithDefault(700),
   LLM_COOLDOWN_DEFAULT_S: numberWithDefault(30),
@@ -79,6 +105,8 @@ export const configSchema = z.object({
     z.enum(['Google', 'Deepgram']).default('Deepgram'),
   ),
   RELAY_LANGUAGE: z.preprocess(blankToUndefined, z.string().default('en-US')),
+  // Speech-to-text model for the transcription provider (Deepgram's newest general model).
+  RELAY_SPEECH_MODEL: z.preprocess(blankToUndefined, z.string().default('nova-3-general')),
 
   GEMINI_MODEL: z.preprocess(
     blankToUndefined,
