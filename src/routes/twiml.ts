@@ -1,9 +1,11 @@
 import type { FastifyInstance } from 'fastify';
+import type { GuestSessions } from '../api/guest-sessions.js';
 import type { Config } from '../config.js';
 import { insertAlert } from '../db/calls.js';
 import type { Database } from '../db/database.js';
 import { createGuest, findOrCreateGuestByPhone } from '../db/guests.js';
 import { findPersonByPhone, getPerson, type Person } from '../db/people.js';
+import { publishHandoffRinging } from '../events/publish.js';
 import { findVoice } from '../relay/voices.js';
 import {
   HANGUP_TWIML,
@@ -21,6 +23,7 @@ const UNKNOWN_CALLER_GREETING =
 const NO_ONE_AVAILABLE_GREETING =
   "I'm sorry, nobody from the team could pick up right now. I've written everything down and someone will call you back soon. Is there anything else you'd like me to pass on?";
 const MAX_REASON_LENGTH = 120;
+const MAX_SUMMARY_LENGTH = 500;
 
 /** Keeps only the last two digits of a phone number for logging. */
 function maskPhone(value: unknown): string {
@@ -59,7 +62,12 @@ interface ScheduledCallRow {
  * the outbound entry point for scheduled calls, and the callbacks that follow a
  * ConversationRelay session (human handoff and its unanswered fallback).
  */
-export function registerTwimlRoutes(app: FastifyInstance, config: Config, db: Database): void {
+export function registerTwimlRoutes(
+  app: FastifyInstance,
+  config: Config,
+  db: Database,
+  guestSessions?: GuestSessions,
+): void {
   const preHandler = verifyTwilioWebhook(config);
   // The signature check guarantees PUBLIC_BASE_URL is set.
   const hostOf = (): string => new URL(config.PUBLIC_BASE_URL ?? '').host;
@@ -106,11 +114,30 @@ export function registerTwimlRoutes(app: FastifyInstance, config: Config, db: Da
           'Thanks for trying WarmCall. We have reached the number of demo calls for today. Please try again tomorrow.',
         );
       }
+      const session = guestSessions?.lookup(from.slice('client:'.length));
+      const viewKeyParam: Record<string, string> = session ? { viewKey: session.viewKey } : {};
+      const demoResident =
+        session?.demoPersonId != null ? getPerson(db, session.demoPersonId) : undefined;
+      if (demoResident?.type === 'resident') {
+        // Browser demo as the resident: the caller is trusted, so the runtime skips verification.
+        return relay(
+          voice,
+          `Hi ${demoResident.preferredName}, it's Wren from Sunrise Care. How are you doing today?`,
+          {
+            direction: 'browser',
+            purpose: 'inbound',
+            personId: String(demoResident.id),
+            demo: '1',
+            ...viewKeyParam,
+          },
+        );
+      }
       const guest = createGuest(db, { now });
       return relay(voice, UNKNOWN_CALLER_GREETING, {
         direction: 'browser',
         purpose: 'guest',
         personId: String(guest.id),
+        ...viewKeyParam,
       });
     }
 
@@ -178,14 +205,25 @@ export function registerTwimlRoutes(app: FastifyInstance, config: Config, db: Da
     }
 
     let reason = 'unspecified';
+    let summary = '';
     try {
-      const parsed = JSON.parse(handoffData) as { reason?: unknown };
+      const parsed = JSON.parse(handoffData) as { reason?: unknown; summary?: unknown };
       if (typeof parsed.reason === 'string' && parsed.reason.trim() !== '') {
         reason = parsed.reason.trim().slice(0, MAX_REASON_LENGTH);
+      }
+      if (typeof parsed.summary === 'string') {
+        summary = parsed.summary.trim().slice(0, MAX_SUMMARY_LENGTH);
       }
     } catch {
       // Malformed handoff data still gets the caller a human.
     }
+    const handoffSid = asString(body.CallSid);
+    const handoffCall = handoffSid
+      ? db
+          .prepare<[string], { id: number }>('SELECT id FROM calls WHERE twilio_sid = ?')
+          .get(handoffSid)
+      : undefined;
+    publishHandoffRinging(db, handoffCall?.id ?? 0, reason, summary);
     request.log.info({ callSid: body.CallSid, reason }, 'handing off to coordinator');
     const actionUrl = `https://${hostOf()}/twiml/after-dial?reason=${encodeURIComponent(reason)}`;
     return dialCoordinatorTwiml(config.HANDOFF_DIAL_TIMEOUT_S, actionUrl);

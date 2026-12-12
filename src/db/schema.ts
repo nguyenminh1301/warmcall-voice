@@ -151,6 +151,13 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE calls ADD COLUMN wellbeing_status TEXT
     CHECK (wellbeing_status IS NULL OR wellbeing_status IN ('ok', 'attention', 'urgent'));
   `,
+  // Phase 5: the coordinator who took an alert, and the unguessable key that lets
+  // a browser guest read their own call.
+  `
+  ALTER TABLE alerts ADD COLUMN owner TEXT;
+  ALTER TABLE calls ADD COLUMN view_key TEXT;
+  CREATE UNIQUE INDEX calls_view_key ON calls(view_key) WHERE view_key IS NOT NULL;
+  `,
 ];
 
 /** Applies every migration newer than the database's `user_version`. Idempotent. */

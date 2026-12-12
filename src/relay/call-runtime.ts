@@ -6,6 +6,8 @@ import { createCall, endCall, insertAlert, insertTurn } from '../db/calls.js';
 import type { Database } from '../db/database.js';
 import { findPersonByPhone, getPerson } from '../db/people.js';
 import type { ReplyRouter } from '../llm/router/router.js';
+import type { TurnItem } from '../shared/api-types.js';
+import { publishCallEnded, publishCallStarted, publishTurn } from '../events/publish.js';
 import { enqueuePostCall } from '../postcall/jobs.js';
 import type { OutgoingMessage } from './protocol.js';
 import { RelaySession, type SetTimer, type TurnRecord } from './session.js';
@@ -61,10 +63,28 @@ export interface CallRuntime {
 const DIRECTIONS = ['inbound', 'outbound', 'browser', 'text'] as const;
 const PURPOSES = ['checkin', 'inbound', 'guest', 'no_one_available'] as const;
 const E164 = /^\+[1-9]\d{7,14}$/;
+const VIEW_KEY = /^[0-9a-f]{32}$/;
 const defaultSetTimer: SetTimer = (run, ms) => {
   const handle = setTimeout(run, ms);
   return () => clearTimeout(handle);
 };
+
+function toTurnItem(turn: TurnRecord, at: Date): TurnItem {
+  return {
+    idx: turn.idx,
+    role: turn.role === 'user' ? 'caller' : 'agent',
+    text: turn.text,
+    spokenText: turn.spokenText ?? null,
+    interrupted: turn.interrupted,
+    provider: turn.provider ?? null,
+    model: turn.model ?? null,
+    ttftMs: turn.ttftMs ?? null,
+    totalMs: turn.totalMs ?? null,
+    hedged: turn.hedged,
+    fallback: turn.fallback,
+    at: at.toISOString(),
+  };
+}
 
 function pick<T extends string>(allowed: readonly T[], value: string | undefined): T | undefined {
   return allowed.find((item) => item === value);
@@ -109,6 +129,7 @@ export function startCallRuntime(deps: CallRuntimeDeps, setup: SetupFrame): Call
   const linkedScheduledId = scheduledExists ? scheduledCallId : undefined;
 
   // Text sessions (fake relay, scenarios) stay on free models during and after the call.
+  const viewKey = VIEW_KEY.test(params.viewKey ?? '') ? (params.viewKey as string) : null;
   const channel = direction === 'text' || params.channel === 'text' ? 'text' : 'voice';
   let callId: number;
   try {
@@ -118,20 +139,28 @@ export function startCallRuntime(deps: CallRuntimeDeps, setup: SetupFrame): Call
       twilioSid: setup.callSid,
       scheduledCallId: linkedScheduledId,
       channel,
+      viewKey,
       startedAt,
     });
   } catch (error) {
     // A reconnect or a repeated setup can reuse a call SID; keep the call without it.
     log('relay.duplicate_sid', { message: error instanceof Error ? error.message : String(error) });
-    callId = createCall(db, { personId: person?.id, direction, twilioSid: null, channel, startedAt });
+    try {
+      callId = createCall(db, { personId: person?.id, direction, twilioSid: null, channel, viewKey, startedAt });
+    } catch {
+      // The view key is unique; a repeated setup frame keeps its call without it.
+      callId = createCall(db, { personId: person?.id, direction, twilioSid: null, channel, startedAt });
+    }
   }
 
   const recordTurn = (turn: TurnRecord): void => {
+    const at = clock();
     try {
-      insertTurn(db, { callId, ...turn, createdAt: clock() });
+      insertTurn(db, { callId, ...turn, createdAt: at });
     } catch (error) {
       logError(error, 'failed to store turn');
     }
+    publishTurn(db, callId, toTurnItem(turn, at));
     if (turn.role === 'assistant') {
       log('relay.turn', {
         callSid: setup.callSid,
@@ -151,6 +180,11 @@ export function startCallRuntime(deps: CallRuntimeDeps, setup: SetupFrame): Call
     purpose,
     ...(params.handoffReason === undefined ? {} : { handoffReason: params.handoffReason }),
   });
+  // "Talk as the demo resident" from the Try-it page: the browser caller is the resident.
+  if (params.demo === '1' && direction === 'browser' && person?.type === 'resident') {
+    ctx.verified = true;
+  }
+  publishCallStarted(db, callId);
   const setTimer = deps.setTimer ?? defaultSetTimer;
   const limits = deps.limits ?? DEFAULT_CALL_LIMITS;
   const isGuest = person?.type === 'guest';
@@ -234,6 +268,7 @@ export function startCallRuntime(deps: CallRuntimeDeps, setup: SetupFrame): Call
       } catch (error) {
         logError(error, 'failed to end call');
       }
+      publishCallEnded(db, callId, 'completed');
       try {
         enqueuePostCall(db, callId, endedAt);
       } catch (error) {
