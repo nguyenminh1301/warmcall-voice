@@ -29,7 +29,7 @@ export function registerEventsRoute(app: FastifyInstance, deps: EventsRouteDeps)
     reply.hijack();
     raw.writeHead(200, {
       'Content-Type': 'text/event-stream',
-      'Cache-Control': 'no-cache',
+      'Cache-Control': 'no-store',
       Connection: 'keep-alive',
       'X-Accel-Buffering': 'no',
     });

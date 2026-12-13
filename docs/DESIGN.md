@@ -258,9 +258,9 @@ Try-it page (public):
 - "Talk as Margaret" browser call (loads a seeded resident's memory).
 - Link to the dashboard.
 
-Coordinator dashboard (public demo mode, no login, so judges need no credentials; destructive actions disabled for anyone without an admin token).
+Coordinator dashboard: the whole care app (`/app` and its API) requires the admin key (owner decision 2026-12-13). Judges get the key with the submission. The Try-it page stays public.
 
-Privacy in the public dashboard (builder's call, recorded here): fictional residents are shown in full. Guest calls (judges and visitors) appear in lists with first name and a masked number (last two digits) only. A browser-call guest gets an unguessable per-call link on the Try-it page that opens their own live view and transcript. Phone guests have no such link (reading one aloud is impractical), so their transcripts stay admin-only. The coordinator softphone and the `coordinator` voice token require the admin token, so a visitor can never answer someone else's handoff. During judging nobody is expected to be on duty (the owner is in Vietnam), so the "nobody on duty" path in 8.6 is the normal path and must feel finished.
+Privacy (there is no public dashboard): everything in the care app, including call lists, transcripts and events, is readable only with the admin key. A browser-call guest gets an unguessable per-call link on the Try-it page that opens only their own live view and transcript, whether the call was a guest call or "Talk as Margaret". Phone guests have no such link (reading one aloud is impractical), so their transcripts stay admin-only. The coordinator softphone and the `coordinator` voice token require the admin key, so a visitor can never answer someone else's handoff. During judging nobody is expected to be on duty (the owner is in Vietnam), so the "nobody on duty" path in 8.6 is the normal path and must feel finished.
 
 Sections:
 - People list with status and next call.

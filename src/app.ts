@@ -3,7 +3,8 @@ import formbody from '@fastify/formbody';
 import websocket from '@fastify/websocket';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { SpendGuard, type OutboundGate } from './calls/spend-guard.js';
-import { AdminAuth } from './api/admin-auth.js';
+import { registerAdminGate } from './api/admin-gate.js';
+import { ADMIN_KEY_MIN_LENGTH, AdminAuth } from './api/admin-auth.js';
 import { GuestSessions } from './api/guest-sessions.js';
 import { loadConfig, type Config } from './config.js';
 import { insertLlmUsage } from './db/calls.js';
@@ -97,6 +98,10 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
   const bus = new EventBus();
   installEventBus(database, bus);
   const auth = new AdminAuth(config);
+  registerAdminGate(app, auth);
+  if (config.ADMIN_TOKEN !== undefined && config.ADMIN_TOKEN !== '' && config.ADMIN_TOKEN.length < ADMIN_KEY_MIN_LENGTH) {
+    app.log.warn(`ADMIN_TOKEN is shorter than ${ADMIN_KEY_MIN_LENGTH} characters; use a longer admin key.`);
+  }
   const guestSessions = new GuestSessions();
   const guard = options.guard ?? new SpendGuard({ config, log: app.log });
 

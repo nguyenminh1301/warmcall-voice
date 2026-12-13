@@ -4,6 +4,7 @@ import type { AdminSessionResponse } from '../shared/api-types.js';
 
 const WINDOW_MS = 10 * 60 * 1000;
 const MAX_FAILURES = 10;
+const MAX_TRACKED_CLIENTS = 1000;
 
 /**
  * `/api/admin/session`: sign in with the admin token (sets the signed session
@@ -14,6 +15,11 @@ export function registerAdminSessionRoutes(app: FastifyInstance, auth: AdminAuth
 
   app.post('/api/admin/session', (request, reply) => {
     const now = Date.now();
+    if (failures.size > MAX_TRACKED_CLIENTS) {
+      for (const [key, times] of failures) {
+        if (now - Math.max(...times) >= WINDOW_MS) failures.delete(key);
+      }
+    }
     const recent = (failures.get(request.ip) ?? []).filter((at) => now - at < WINDOW_MS);
     if (recent.length >= MAX_FAILURES) {
       failures.set(request.ip, recent);

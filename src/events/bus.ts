@@ -51,9 +51,9 @@ export class EventBus {
 
 /** The payload this audience may see, or null when the event is withheld from them. */
 export function payloadFor(message: BusMessage, audience: Audience): object | null {
-  if (!message.guest || audience.admin) return message.full;
+  if (audience.admin) return message.full;
   if (audience.viewKey !== null && audience.viewKey === message.viewKey) return message.full;
-  return message.redacted;
+  return null;
 }
 
 /** Database-level hooks, so plain insert helpers can publish without knowing the bus. */

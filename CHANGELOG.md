@@ -39,6 +39,10 @@ All notable changes to this project are documented here.
 - Error paths: after about 10 seconds of silence (`SILENCE_PROMPT_S`) Wren checks "Are you still there?", then once more, then says goodbye and ends the call; outbound calls detect voicemail (`machineDetection`) and leave a short fixed message, then retry like an unanswered call; a caller hanging up mid-reply keeps what was already said as an interrupted turn and ends the call once; fatal relay errors end the session with the polite closing line.
 - Documentation: README rewritten for judges (try it in under a minute: number, Try-it page, dashboard, what to say), and `docs/ARCHITECTURE.md` describing components, call flows, the turn loop, the LLM router, memory and post-call processing, the data model, safety and the spend guard, with diagrams.
 
+### Security
+
+- The care app and its API now require the admin key (deny by default for every `/api/*` route except the public list), view-key readers only see their own call, admin key comparison uses constant-time digests, short keys log a warning and failed sign-in tracking is bounded.
+
 ### Fixed
 
 - Wren no longer transfers a caller because of misheard speech: a transfer with the reason "caller asked for a person" is refused unless one of the caller's last two utterances mentions a person or the team, and the prompt asks her to have unclear speech repeated instead of acting on it (scenario 13). The first silence check now waits `SILENCE_FIRST_PROMPT_S` (20 s) after the greeting instead of 10 s.

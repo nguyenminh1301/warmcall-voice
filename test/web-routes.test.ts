@@ -83,7 +83,8 @@ describe('web app routes', () => {
     const call = await app.inject({ method: 'GET', url: '/call' });
     expect(call.statusCode).not.toBe(503);
     const api = await app.inject({ method: 'GET', url: '/api/unknown' });
-    expect(api.statusCode).toBe(404);
+    // Unknown API paths are refused before routing, so a visitor learns nothing about which exist.
+    expect(api.statusCode).toBe(401);
     expect(api.headers['content-type']).toContain('application/json');
     await app.close();
   });

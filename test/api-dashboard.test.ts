@@ -93,23 +93,22 @@ describe('dashboard API', () => {
   });
 
   describe('calls and privacy', () => {
-    it('masks guests and hides their summary from the public', async () => {
+    it('masks guest phone numbers and refuses the list without the admin key', async () => {
       start();
-      const response = await app.inject({ method: 'GET', url: '/api/calls' });
+      expect((await app.inject({ method: 'GET', url: '/api/calls' })).statusCode).toBe(401);
+      const response = await app.inject({ method: 'GET', url: '/api/calls', headers: admin });
       const calls = response.json<CallSummary[]>();
       const guestCall = calls.find((call) => call.id === guestCallId);
       expect(guestCall).toMatchObject({
         personName: 'Priya',
         personType: 'guest',
         maskedPhone: '•• 23',
-        summary: null,
         turns: 2,
         live: false,
         direction: 'inbound',
         channel: 'phone',
       });
       expect(JSON.stringify(calls)).not.toContain('+1555');
-      expect(JSON.stringify(calls)).not.toContain('knee pain');
       expect(calls.find((call) => call.id === residentCallId)).toMatchObject({
         personName: 'Margaret',
         personType: 'resident',
@@ -124,9 +123,9 @@ describe('dashboard API', () => {
       expect(adminCalls.json<CallSummary[]>().find((call) => call.id === guestCallId)?.summary).toBe(
         'Guest talked about knee pain',
       );
-      const live = await app.inject({ method: 'GET', url: '/api/calls?status=live' });
+      const live = await app.inject({ method: 'GET', url: '/api/calls?status=live', headers: admin });
       expect(live.json<CallSummary[]>().map((call) => call.id)).toEqual([residentCallId]);
-      const byPerson = await app.inject({ method: 'GET', url: `/api/calls?personId=${guestId}&limit=5` });
+      const byPerson = await app.inject({ method: 'GET', url: `/api/calls?personId=${guestId}&limit=5`, headers: admin });
       expect(byPerson.json<CallSummary[]>().map((call) => call.id)).toEqual([guestCallId]);
     });
 
@@ -134,12 +133,12 @@ describe('dashboard API', () => {
       const nameless = createGuest(db, { now: new Date() });
       createCall(db, { personId: nameless.id, direction: 'browser', startedAt: new Date() });
       start();
-      const calls = (await app.inject({ method: 'GET', url: '/api/calls' })).json<CallSummary[]>();
+      const calls = (await app.inject({ method: 'GET', url: '/api/calls', headers: admin })).json<CallSummary[]>();
       const browser = calls.find((call) => call.personId === nameless.id);
       expect(browser).toMatchObject({ personName: 'Guest', channel: 'browser', maskedPhone: null });
     });
 
-    it('returns resident call detail publicly with turns, tools and llm usage', async () => {
+    it('returns resident call detail to admins with turns, tools and llm usage', async () => {
       insertLlmUsage(db, {
         callId: residentCallId,
         taskClass: 'conversation',
@@ -154,16 +153,16 @@ describe('dashboard API', () => {
         fallback: false,
       });
       start();
-      const response = await app.inject({ method: 'GET', url: `/api/calls/${residentCallId}` });
+      const response = await app.inject({ method: 'GET', url: `/api/calls/${residentCallId}`, headers: admin });
       expect(response.statusCode).toBe(200);
       const detail = response.json<CallDetailResponse>();
       expect(detail.turns[0]).toMatchObject({ idx: 0, role: 'caller', text: 'Hello Wren' });
       expect(detail.llm[0]).toMatchObject({ provider: 'google', ttftMs: 250, error: null });
     });
 
-    it('hides a guest call detail from the public and allows admin or its view key', async () => {
+    it('hides a call detail without the admin key or its own view key', async () => {
       start();
-      expect((await app.inject({ method: 'GET', url: `/api/calls/${guestCallId}` })).statusCode).toBe(404);
+      expect((await app.inject({ method: 'GET', url: `/api/calls/${guestCallId}` })).statusCode).toBe(401);
       expect(
         (await app.inject({ method: 'GET', url: `/api/calls/${guestCallId}?viewKey=${'b'.repeat(32)}` })).statusCode,
       ).toBe(404);
@@ -182,14 +181,14 @@ describe('dashboard API', () => {
     it('redacts verify_identity input even if the stored row held the answer', async () => {
       insertToolEvent(db, { callId: residentCallId, name: 'verify_identity', input: { answer: '1945' }, output: {} });
       start();
-      const detail = (await app.inject({ method: 'GET', url: `/api/calls/${residentCallId}` })).json<CallDetailResponse>();
+      const detail = (await app.inject({ method: 'GET', url: `/api/calls/${residentCallId}`, headers: admin })).json<CallDetailResponse>();
       expect(JSON.stringify(detail.tools)).not.toContain('1945');
     });
 
     it('returns 404 for unknown or malformed call ids', async () => {
       start();
-      expect((await app.inject({ method: 'GET', url: '/api/calls/9999' })).statusCode).toBe(404);
-      expect((await app.inject({ method: 'GET', url: '/api/calls/abc' })).statusCode).toBe(404);
+      expect((await app.inject({ method: 'GET', url: '/api/calls/9999', headers: admin })).statusCode).toBe(404);
+      expect((await app.inject({ method: 'GET', url: '/api/calls/abc', headers: admin })).statusCode).toBe(404);
     });
   });
 
@@ -234,10 +233,10 @@ describe('dashboard API', () => {
       guestAlert = insertAlert(db, { personId: guestId, level: 'attention', reason: 'Guest worry', quote: '' });
     });
 
-    it('lists open alerts with mapped levels, hiding guest alerts from the public', async () => {
+    it('lists open alerts with mapped levels and refuses the list without the admin key', async () => {
       start();
-      const publicList = (await app.inject({ method: 'GET', url: '/api/alerts?status=open' })).json<AlertItem[]>();
-      expect(publicList.every((alert) => alert.person.type === 'resident')).toBe(true);
+      expect((await app.inject({ method: 'GET', url: '/api/alerts?status=open' })).statusCode).toBe(401);
+      const publicList = (await app.inject({ method: 'GET', url: '/api/alerts?status=open', headers: admin })).json<AlertItem[]>();
       expect(publicList.find((alert) => alert.id === residentAlert)).toMatchObject({
         level: 'urgent',
         quote: 'I fell',
@@ -251,7 +250,7 @@ describe('dashboard API', () => {
 
     it('rejects an invalid status filter', async () => {
       start();
-      expect((await app.inject({ method: 'GET', url: '/api/alerts?status=bogus' })).statusCode).toBe(400);
+      expect((await app.inject({ method: 'GET', url: '/api/alerts?status=bogus', headers: admin })).statusCode).toBe(400);
     });
 
     it('requires admin to resolve or assign', async () => {
@@ -273,7 +272,7 @@ describe('dashboard API', () => {
       expect(assigned.json<AlertItem>()).toMatchObject({ owner: 'Dana', status: 'open' });
       const resolved = await app.inject({ method: 'POST', url: `/api/alerts/${residentAlert}/resolve`, headers: admin });
       expect(resolved.json<AlertItem>()).toMatchObject({ status: 'resolved', owner: 'Dana' });
-      const open = (await app.inject({ method: 'GET', url: '/api/alerts?status=open' })).json<AlertItem[]>();
+      const open = (await app.inject({ method: 'GET', url: '/api/alerts?status=open', headers: admin })).json<AlertItem[]>();
       expect(open.some((alert) => alert.id === residentAlert)).toBe(false);
       const missing = await app.inject({ method: 'POST', url: '/api/alerts/9999/resolve', headers: admin });
       expect(missing.statusCode).toBe(404);
@@ -293,19 +292,18 @@ describe('dashboard API', () => {
       const id = insertScheduledCall(db, { personId: margaretId, dueAt: due, reason: 'Check-in', source: 'default' });
       insertScheduledCall(db, { personId: guestId, dueAt: due, reason: 'Try-it callback', source: 'judge' });
       start();
-      const items = (await app.inject({ method: 'GET', url: '/api/schedule?days=3' })).json<ScheduleItem[]>();
+      expect((await app.inject({ method: 'GET', url: '/api/schedule?days=3' })).statusCode).toBe(401);
+      const items = (await app.inject({ method: 'GET', url: '/api/schedule?days=3', headers: admin })).json<ScheduleItem[]>();
       expect(items.find((item) => item.id === id)).toMatchObject({
         personName: 'Margaret',
         simulated: false,
         status: 'pending',
         source: 'default',
       });
-      expect(items.some((item) => item.personId === guestId)).toBe(false);
+      expect(items.some((item) => item.personId === guestId)).toBe(true);
       const simulated = items.filter((item) => item.simulated);
       expect(simulated.length).toBeGreaterThan(0);
       expect(simulated.every((item) => item.id === null && item.dueAt >= new Date().toISOString())).toBe(true);
-      const adminItems = (await app.inject({ method: 'GET', url: '/api/schedule', headers: admin })).json<ScheduleItem[]>();
-      expect(adminItems.some((item) => item.personId === guestId)).toBe(true);
     });
   });
 
@@ -322,7 +320,7 @@ describe('dashboard API', () => {
       const seededOpen = (db.prepare("SELECT COUNT(*) AS n FROM alerts WHERE status = 'open'").get() as { n: number }).n;
       insertAlert(db, { personId: margaretId, level: 'attention', reason: 'x', quote: '' });
       start();
-      const overview = (await app.inject({ method: 'GET', url: '/api/overview' })).json<OverviewResponse>();
+      const overview = (await app.inject({ method: 'GET', url: '/api/overview', headers: admin })).json<OverviewResponse>();
       expect(overview.stats).toMatchObject({
         callsToday: 2,
         answeredRate: 1,
@@ -332,7 +330,7 @@ describe('dashboard API', () => {
       });
       expect(overview.liveCalls.map((call) => call.id)).toEqual([residentCallId]);
       expect(overview.recentCalls).toHaveLength(6);
-      expect(overview.recentCalls.find((call) => call.id === guestCallId)?.summary).toBeNull();
+      expect(overview.recentCalls.find((call) => call.id === guestCallId)?.summary).toBe('Guest talked about knee pain');
       expect(overview.spend).toEqual({
         twilioSpentUsd: 20,
         twilioCeilingUsd: 20,
@@ -363,7 +361,7 @@ describe('dashboard API', () => {
         inputTokens: 1, outputTokens: 1, costUsd: 0, hedged: true, fallback: false,
       });
       start({}, router);
-      const models = (await app.inject({ method: 'GET', url: '/api/models' })).json<ModelsResponse>();
+      const models = (await app.inject({ method: 'GET', url: '/api/models', headers: admin })).json<ModelsResponse>();
       expect(models.providers).toEqual([
         {
           id: 'google',
@@ -407,10 +405,10 @@ describe('dashboard API', () => {
   });
 
   describe('person detail', () => {
-    it('returns the resident detail publicly', async () => {
+    it('returns the resident detail to admins', async () => {
       insertAlert(db, { personId: margaretId, level: 'attention', reason: 'x', quote: 'q' });
       start();
-      const detail = (await app.inject({ method: 'GET', url: `/api/people/${margaretId}` })).json<PersonDetailResponse>();
+      const detail = (await app.inject({ method: 'GET', url: `/api/people/${margaretId}`, headers: admin })).json<PersonDetailResponse>();
       expect(detail.person).toMatchObject({ id: margaretId, type: 'resident', preferredName: 'Margaret' });
       expect(detail.memory.rollingSummary.length).toBeGreaterThan(0);
       expect(Array.isArray(detail.memory.openItems)).toBe(true);
@@ -420,9 +418,9 @@ describe('dashboard API', () => {
       expect(JSON.stringify(detail)).not.toMatch(/verification|\+1\d{10}/);
     });
 
-    it('hides guests from the public and shows them masked to admins', async () => {
+    it('refuses person detail without the admin key and shows guests masked to admins', async () => {
       start();
-      expect((await app.inject({ method: 'GET', url: `/api/people/${guestId}` })).statusCode).toBe(404);
+      expect((await app.inject({ method: 'GET', url: `/api/people/${guestId}` })).statusCode).toBe(401);
       const detail = (await app.inject({ method: 'GET', url: `/api/people/${guestId}`, headers: admin })).json<PersonDetailResponse>();
       expect(detail.person).toMatchObject({ type: 'guest', maskedPhone: '•• 23' });
       expect(JSON.stringify(detail)).not.toContain('+15557654323');

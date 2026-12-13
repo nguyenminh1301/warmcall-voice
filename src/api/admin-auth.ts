@@ -1,14 +1,23 @@
-import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { Config } from '../config.js';
 
 export const ADMIN_COOKIE = 'wc_admin';
+/** Admin keys shorter than this trigger a startup warning. */
+export const ADMIN_KEY_MIN_LENGTH = 16;
 const SESSION_MS = 12 * 60 * 60 * 1000;
 
 function safeEqual(a: string, b: string): boolean {
   const left = Buffer.from(a);
   const right = Buffer.from(b);
   return left.length === right.length && timingSafeEqual(left, right);
+}
+
+/** Compares SHA-256 digests so the comparison leaks neither content nor length. */
+function digestEqual(a: string, b: string): boolean {
+  const left = createHash('sha256').update(a).digest();
+  const right = createHash('sha256').update(b).digest();
+  return timingSafeEqual(left, right);
 }
 
 function readCookie(header: string | undefined, name: string): string | undefined {
@@ -41,7 +50,7 @@ export class AdminAuth {
   /** True when `given` equals the configured admin token (constant time). */
   checkToken(given: string): boolean {
     const expected = this.config.ADMIN_TOKEN;
-    return expected !== undefined && expected !== '' && safeEqual(given, expected);
+    return expected !== undefined && expected !== '' && digestEqual(given, expected);
   }
 
   /** Starts a session and returns the `Set-Cookie` header value. */
