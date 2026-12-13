@@ -4,6 +4,7 @@ import { useApi } from '../../api/client';
 import type { PersonListItem } from '@shared/api-types';
 import { EmptyState, FilterChip, Icon, StatusPill, Table, type TableColumn } from '../../components';
 import { PageHeader, Panel, PersonCell, QueryState } from '../../components/app';
+import { ListSkeleton } from '../../components/app/QueryState';
 import { formatWhen, needsAPerson, photoFor, wellbeingLabel } from './shared/format';
 
 type Filter = 'everyone' | 'attention' | 'guests';
@@ -57,10 +58,12 @@ function List({ people }: { people: PersonListItem[] }) {
   return (
     <>
       <PageHeader title="Residents" subtitle={`${String(residents)} ${residents === 1 ? 'person' : 'people'} · Sunrise Care · all data is fictional`} />
-      <div className="ap-filters">
-        <FilterChip pressed={filter === 'everyone'} onClick={() => { setFilter('everyone'); }}>Everyone</FilterChip>
-        <FilterChip pressed={filter === 'attention'} onClick={() => { setFilter('attention'); }}>Needs a person</FilterChip>
-        {hasGuests && <FilterChip pressed={filter === 'guests'} onClick={() => { setFilter('guests'); }}>Guests</FilterChip>}
+      <div className="ap-toolbar">
+        <div className="ap-filters">
+          <FilterChip pressed={filter === 'everyone'} onClick={() => { setFilter('everyone'); }}>Everyone</FilterChip>
+          <FilterChip pressed={filter === 'attention'} onClick={() => { setFilter('attention'); }}>Needs a person</FilterChip>
+          {hasGuests && <FilterChip pressed={filter === 'guests'} onClick={() => { setFilter('guests'); }}>Guests</FilterChip>}
+        </div>
         <label className="ap-search">
           <Icon name="search" size={16} />
           <span className="sr-only">Search residents</span>
@@ -83,7 +86,7 @@ function List({ people }: { people: PersonListItem[] }) {
 export function ResidentsPage() {
   const query = useApi<PersonListItem[]>('/api/people');
   return (
-    <QueryState query={query} what="residents">
+    <QueryState query={query} what="residents" skeleton={<ListSkeleton />}>
       {(people) =>
         people.length === 0 ? (
           <>

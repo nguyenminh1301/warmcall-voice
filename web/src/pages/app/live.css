@@ -130,3 +130,48 @@
   align-items: center;
   gap: 8px;
 }
+
+/* Phones: header, transcript and side cards stack; controls wrap and stay 44px tall. */
+@media (max-width: 767.98px) {
+  .live-head {
+    gap: 12px;
+  }
+
+  .live-head-main {
+    flex: 1 1 100%;
+  }
+
+  .live-head > .wc-btn {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .live-columns {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: stretch;
+  }
+
+  .live-transcript-card,
+  .live-side {
+    flex: 0 0 auto;
+    width: 100%;
+  }
+
+  .live-transcript-card > div > .wc-btn,
+  .live-transcript-card .wc-btn {
+    width: 100%;
+    justify-content: center;
+    min-height: 44px;
+  }
+
+  .live-chips {
+    row-gap: 8px;
+  }
+
+  .live-row-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+}

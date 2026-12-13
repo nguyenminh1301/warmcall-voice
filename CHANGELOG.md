@@ -10,6 +10,8 @@ All notable changes to this project are documented here.
 - Ember logo, colour palette, app and web icons, and brand usage guidelines in `docs/brand/`.
 - Redrawn Ember mark whose ring ends curve around the bead, with the wordmark set in DM Sans to match the interface.
 - Licensed demo portraits for the fictional residents, the coordinator and the public page hero, with credits in `docs/brand/PHOTOS.md`.
+- Specification for the redesigned public site, browser call and care app in `docs/WEB_REDESIGN.md`.
+- Every server response carries a Content Security Policy, Referrer-Policy, X-Content-Type-Options and Permissions-Policy headers; the policy allows only this site, Twilio Voice and Cloudflare Turnstile.
 - Node.js 22 TypeScript server on Fastify with a `GET /health` route, zod-validated environment configuration, Vitest tests, ESLint and npm scripts for development, build, type checks, tests and lint.
 - CI workflow that runs type checks, lint, tests, the build and the repository checks on every pull request and on pushes to `develop` and `main`.
 - `POST /twiml/inbound` answers calls with ConversationRelay TwiML after checking the Twilio request signature; voice, transcription and language come from configuration.
@@ -47,6 +49,13 @@ All notable changes to this project are documented here.
 - The dashboard fills wide screens instead of leaving the right side empty (the page had a fixed 1280 px cap), card rows and grids grow with the window, and the layout works on tablets and phones: below 1024 px the sidebar becomes a menu drawer, the phone top bar keeps sign-in reachable, the public navigation collapses into a menu, the hero heading scales down, tables scroll inside their cards, and no page scrolls sideways at 375 px.
 
 ### Changed
+
+- The public site navigation narrows and turns dark with a fixed 0.6 s transition as soon as the page scrolls 24 px, instead of following the scroll position, so the change is visible at any scroll speed.
+- Redesigned public site: a rotating photo hero, a pinned phone showcase, short video reels, a slide-out menu, and a footer card that rises over a pinned photo; the page has Open Graph, JSON-LD and robots.txt.
+- Redesigned browser call: a card that always shows who is on the line (Wren, a transfer in progress, or the coordinator), live captions, quick prompts and a large End call button, without the site navigation around it.
+- Care app on phones and wide screens: content is centred, the sidebar collapses smoothly to an icon rail on desktop and opens as a sheet on phones, the account menu offers Settings, Back to website and Sign in/out, pages show skeletons while loading, and tables become stacked cards on phones.
+- Redesigned care app shell: one sidebar with a Transfers entry, a top bar with a "Transfer waiting" pill, search across people, calls and pages, and coordinator wording instead of model names and timings on Today, Call history and Call summary; Model health is now called Call quality.
+- The web app loads Tailwind CSS v4 utilities with WarmCall brand tokens, self-hosts DM Sans, and ships the lowercase `warmcall` wordmark, new hero, footer and card photos, short video reels and an Open Graph image for the redesigned site.
 
 - Warmer handoff to the coordinator: after accepting, the coordinator first hears a short private briefing (urgency, name, whether identity was confirmed, reason, one-sentence summary) before the caller is connected; the softphone shows a briefing card (verified or guest, reason code, summary, last caller quote, concerns and open items, what Wren did, link to the live transcript); handoff states (ringing, connected, unanswered) are stored on the call and shown live; an unanswered handoff becomes a "Call back" task listed first on Today; a reconnect after an unanswered handoff continues the same call record, and post-call processing runs once, 90 seconds after the call really ends.
 - Wren speaks shorter and more naturally: one short sentence (two at most, about 20 words), no compliments or exclamations, the name only when greeting, no repeated apology after a failed transfer, no filler before a transfer or hang-up, and replies are sent to ConversationRelay in whole clauses (or 60-character chunks) instead of single tokens so the voice keeps its rhythm. `transfer_to_human` takes a reason code (`explicit_request`, `safety`, `medical_question`, `out_of_scope`, `repeated_misunderstanding`), and scenarios can cap reply length with `maxWords`.

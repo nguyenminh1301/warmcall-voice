@@ -3,6 +3,7 @@ import { Link } from 'react-router';
 import type { CallSummary, ServerEvent } from '@shared/api-types';
 import { useApi, useEventStream } from '../../api/client';
 import { Avatar, Banner, Card, EmptyState, LiveIndicator, Table, type TableColumn } from '../../components';
+import { LoadingRegion, SkeletonTable } from '../../components/app/QueryState';
 import { formatClock, formatTimeOfDay, residentPhoto } from '../live/format';
 import { useElapsedSeconds } from '../live/hooks';
 import './live.css';
@@ -56,7 +57,9 @@ export function LiveCallsPage() {
       {error !== undefined && data === undefined && <Banner tone="danger">The live calls could not be loaded. {error.message}</Banner>}
       <Card title="On the line now" action={data !== undefined && data.length > 0 ? <LiveIndicator label={`${String(data.length)} live`} /> : undefined}>
         {loading && data === undefined ? (
-          <p className="live-caption">Loading calls…</p>
+          <LoadingRegion what="calls">
+            <SkeletonTable rows={4} />
+          </LoadingRegion>
         ) : data !== undefined && data.length > 0 ? (
           <Table caption="Calls in progress" columns={COLUMNS} rows={data} rowKey={(call) => call.id} />
         ) : (

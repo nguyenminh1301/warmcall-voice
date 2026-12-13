@@ -41,7 +41,7 @@
 }
 
 /* Three or four cards per row on a wide page; two per row on narrow ones, with an odd last card spanning the row. */
-@media (max-width: 760px) {
+@media (max-width: 767.98px) {
   .ap-stats {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -55,6 +55,12 @@
   .ap-stats .wc-stat-v {
     font-size: 24px;
     line-height: 30px;
+  }
+}
+
+@media (max-width: 339.98px) {
+  .ap-stats {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -272,4 +278,386 @@
 
 .ap-col-2 {
   flex: 2 1 280px;
+}
+
+/* ---------- Loading skeletons ---------- */
+.wc-skeleton {
+  background: #f1ece6;
+  border-radius: 12px;
+  animation: wc-skeleton-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes wc-skeleton-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+
+  50% {
+    opacity: 0.45;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wc-skeleton {
+    animation: none;
+  }
+}
+
+.ap-skel {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  min-width: 0;
+}
+
+.ap-skel-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.ap-skel-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.ap-skel-row > .wc-skeleton:not(.ap-skel-grow) {
+  flex: none;
+}
+
+.ap-skel-grow {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.ap-skel-tile {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.ap-skel-panel-body {
+  padding: 4px 16px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.ap-skel-chips {
+  display: flex;
+  gap: 8px;
+  overflow: hidden;
+}
+
+/* ---------- Tables that become stacked cards on phones ---------- */
+.wc-table-wrap {
+  overflow-x: auto;
+}
+
+.wc-table-cell {
+  display: contents;
+}
+
+@media (max-width: 767.98px) {
+  .wc-table-stack-wrap {
+    overflow: visible;
+  }
+
+  .wc-table-stack,
+  .wc-table-stack tbody {
+    display: block;
+    width: 100%;
+  }
+
+  .wc-table-stack tbody {
+    padding: 0 12px 4px;
+  }
+
+  .wc-table-stack thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .wc-table-stack tbody tr {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin: 0 0 12px;
+    padding: 12px 14px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 16px;
+  }
+
+  .wc-table-stack tbody td {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-width: 0;
+    min-height: 36px;
+    padding: 4px 0;
+    border: none;
+    text-align: right;
+  }
+
+  .wc-table-stack tbody td::before {
+    content: attr(data-label);
+    flex: none;
+    font-size: 12px;
+    color: var(--ink-muted);
+    text-align: left;
+  }
+
+  .wc-table-stack tbody td:not([data-label])::before {
+    content: none;
+  }
+
+  .wc-table-stack tbody td .wc-table-cell {
+    display: block;
+    min-width: 0;
+    text-align: right;
+  }
+
+  /* The person cell leads the card and keeps its natural left alignment. */
+  .wc-table-stack tbody td[data-primary] {
+    order: -1;
+    justify-content: flex-start;
+    min-height: 44px;
+    padding-bottom: 8px;
+    margin-bottom: 4px;
+    border-bottom: 1px solid #f1ece6;
+    text-align: left;
+  }
+
+  .wc-table-stack tbody td[data-primary] .wc-table-cell {
+    flex: 1;
+    text-align: left;
+  }
+
+  .wc-table-stack tbody td a {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+    min-width: 44px;
+  }
+
+  .wc-table-stack tbody td .ap-person-name {
+    justify-content: flex-start;
+  }
+}
+
+/* ---------- Phone layout (under 768px) ---------- */
+@media (max-width: 767.98px) {
+  /* Header: title, subtitle, then actions. */
+  .ap-head {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+  }
+
+  .ap-head-text {
+    flex: none;
+  }
+
+  .ap-actions {
+    min-width: 0;
+  }
+
+  .ap-head > .ap-actions {
+    width: 100%;
+  }
+
+  /* Rows of columns become one column. */
+  .ap-flex {
+    flex-direction: column;
+    flex-wrap: nowrap;
+  }
+
+  .ap-flex > * {
+    flex: 0 0 auto !important;
+    width: 100%;
+  }
+
+  /* Chips and segmented controls scroll sideways in one row. */
+  .ap-filters,
+  .app-shell .wc-seg {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    max-width: 100%;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+
+  .ap-filters::-webkit-scrollbar,
+  .app-shell .wc-seg::-webkit-scrollbar {
+    display: none;
+  }
+
+  .ap-filters > *,
+  .app-shell .wc-seg > button {
+    flex: none;
+    white-space: nowrap;
+  }
+
+  .ap-filters {
+    /* Let the chips run to the screen edge so the scroll is visible. */
+    margin: 0 -16px;
+    padding: 2px 16px;
+  }
+
+  .ap-panel-head:has(.ap-filters) > .ap-panel-action {
+    flex: 1 1 100%;
+    min-width: 0;
+    margin-left: 0 !important;
+  }
+
+  .ap-panel-head .ap-filters {
+    margin: 0 -16px;
+    padding: 2px 16px;
+  }
+
+  .ap-toolbar {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: stretch;
+  }
+
+  .ap-toolbar .ap-filters {
+    min-width: 0;
+  }
+
+  .ap-search {
+    width: 100%;
+    margin-left: 0;
+    height: 44px;
+  }
+
+  /* Touch targets: 44px. */
+  .app-shell .app-main .wc-btn,
+  .app-shell .app-main .wc-btn-sm,
+  .app-shell .app-main .wc-chip,
+  .app-shell .app-main .wc-seg button,
+  .app-shell .app-main .ap-link,
+  .app-shell .app-main .ap-person-name,
+  .app-shell .app-main .live-back,
+  .app-shell .app-main .wc-switch {
+    min-height: 44px;
+  }
+
+  .app-shell .app-main .ap-link {
+    min-width: 44px;
+  }
+
+  .app-shell .app-main .wc-btn-sm {
+    padding: 0 14px;
+  }
+
+  .ap-actions > .wc-btn,
+  .ap-actions > button {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+
+  .ap-panel-head {
+    padding: 14px 16px;
+  }
+
+  .ap-panel .wc-list-row {
+    min-height: 44px;
+  }
+
+  /* Alert cards. */
+  .ap-alert {
+    padding: 16px !important;
+    gap: 12px !important;
+  }
+
+  .ap-alert-body {
+    flex: 1 1 calc(100% - 56px) !important;
+  }
+
+  .ap-alert-actions {
+    margin-left: 0 !important;
+    width: 100%;
+  }
+
+  /* Rows with a fixed-width lead column wrap their pieces. */
+  .ap-call-row {
+    flex-wrap: wrap;
+  }
+
+  .ap-call-row > :first-child {
+    width: auto !important;
+    flex: 1 1 auto !important;
+  }
+
+  .ap-call-row > p {
+    flex: 1 1 100% !important;
+    order: 3;
+  }
+
+  /* Label and value rows wrap instead of squeezing. */
+  .ap-setting {
+    flex-wrap: wrap;
+  }
+
+  .ap-setting > :first-child {
+    flex: 1 1 100% !important;
+  }
+
+  /* Wide charts and the week grid scroll inside their card. */
+  .ap-chart-scroll {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .ap-chart-scroll > svg {
+    min-width: 480px;
+  }
+
+  .ap-signin {
+    padding: 16px 0 !important;
+  }
+
+  .ap-signin h1 {
+    font-size: 28px !important;
+    line-height: 34px !important;
+  }
+}
+
+.ap-scroll-x {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+}
+
+.ap-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+@media (max-width: 767.98px) {
+  .wc-table-stack tbody td:has(> .wc-table-cell:empty) {
+    display: none;
+  }
 }

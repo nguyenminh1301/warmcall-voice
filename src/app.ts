@@ -27,6 +27,32 @@ import { registerTwimlRoutes } from './routes/twiml.js';
 import { registerGuestVoiceTokenRoute, registerVoiceTokenRoute } from './routes/voice-token.js';
 import { registerWebApp } from './routes/web.js';
 
+const TURNSTILE_HOST = 'https://challenges.cloudflare.com';
+const TWILIO_CONNECT = 'wss://*.twilio.com https://*.twilio.com https://eventgw.twilio.com wss://eventgw.twilio.com';
+
+/**
+ * Browser security policy sent with every response. The Twilio Voice SDK needs signalling and
+ * event-gateway connections plus its ringtone files; the callback form loads Cloudflare Turnstile.
+ */
+const SECURITY_HEADERS: Record<string, string> = {
+  'content-security-policy': [
+    "default-src 'self'",
+    `script-src 'self' ${TURNSTILE_HOST}`,
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob:",
+    "media-src 'self' blob: https://*.twilio.com",
+    "font-src 'self' data:",
+    `connect-src 'self' ${TWILIO_CONNECT} ${TURNSTILE_HOST}`,
+    `frame-src ${TURNSTILE_HOST}`,
+    "frame-ancestors 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+  ].join('; '),
+  'referrer-policy': 'strict-origin-when-cross-origin',
+  'x-content-type-options': 'nosniff',
+  'permissions-policy': 'microphone=(self), camera=(), geolocation=()',
+};
+
 export interface BuildAppOptions {
   logger?: boolean;
   config?: Config;
@@ -47,6 +73,11 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
     // ngrok and Render sit one proxy hop in front of the app; trusting exactly one hop
     // gives per-IP limits the caller's address without trusting client-supplied headers.
     trustProxy: (_address: string, hop: number) => hop < 1,
+  });
+
+  app.addHook('onSend', (_request, reply, payload, done) => {
+    void reply.headers(SECURITY_HEADERS);
+    done(null, payload);
   });
 
   // Twilio webhooks are form-encoded.

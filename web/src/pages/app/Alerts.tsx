@@ -4,6 +4,7 @@ import { ApiError, apiSend, useApi } from '../../api/client';
 import type { AlertItem, AlertStatus } from '@shared/api-types';
 import { Banner, Button, EmptyState, FilterChip, SegmentedControl, StatusPill } from '../../components';
 import { ADMIN_ONLY_TITLE, AdminNote, CallNowButton, PageHeader, PersonCell, QueryState } from '../../components/app';
+import { ListSkeleton } from '../../components/app/QueryState';
 import { alertLabel, formatWhen, photoFor } from './shared/format';
 import { useAdmin } from './shared/useAdmin';
 
@@ -40,9 +41,9 @@ function AlertCard({ alert, admin, onChanged }: { alert: AlertItem; admin: boole
   };
 
   return (
-    <article className="ap-panel" style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 16, padding: 20, alignItems: 'flex-start' }}>
+    <article className="ap-panel ap-alert" style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 16, padding: 20, alignItems: 'flex-start' }}>
       <span className="wc-tile" style={{ ...tile, width: 40, height: 40, borderRadius: 12 }} aria-hidden="true">!</span>
-      <div style={{ flex: '1 1 360px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <div className="ap-alert-body" style={{ flex: '1 1 360px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 10 }}>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
           <h2 style={{ margin: 0, fontSize: 16, fontWeight: 500 }}>{alert.reason}</h2>
           <StatusPill tone={level.tone}>{level.label}</StatusPill>
@@ -57,7 +58,7 @@ function AlertCard({ alert, admin, onChanged }: { alert: AlertItem; admin: boole
             to={resident ? `/app/residents/${String(alert.person.id)}` : undefined}
             size="sm"
           />
-          <span className="ap-actions" style={{ marginLeft: 'auto' }}>
+          <span className="ap-actions ap-alert-actions" style={{ marginLeft: 'auto' }}>
             {alert.callId !== null && (
               <Link to={`/app/calls/${String(alert.callId)}`} className="wc-btn wc-btn-sm">
                 Open call
@@ -108,13 +109,15 @@ export function AlertsPage() {
           />
         }
       />
-      <div className="ap-filters" role="group" aria-label="Filter alerts">
-        <FilterChip pressed={filter === 'all'} onClick={() => { setFilter('all'); }}>All</FilterChip>
-        <FilterChip pressed={filter === 'urgent'} onClick={() => { setFilter('urgent'); }}>Urgent</FilterChip>
-        <FilterChip pressed={filter === 'unassigned'} onClick={() => { setFilter('unassigned'); }}>Unassigned</FilterChip>
+      <div className="ap-toolbar">
+        <div className="ap-filters" role="group" aria-label="Filter alerts">
+          <FilterChip pressed={filter === 'all'} onClick={() => { setFilter('all'); }}>All</FilterChip>
+          <FilterChip pressed={filter === 'urgent'} onClick={() => { setFilter('urgent'); }}>Urgent</FilterChip>
+          <FilterChip pressed={filter === 'unassigned'} onClick={() => { setFilter('unassigned'); }}>Unassigned</FilterChip>
+        </div>
         <AdminNote admin={admin} />
       </div>
-      <QueryState query={query} what="alerts">
+      <QueryState query={query} what="alerts" skeleton={<ListSkeleton rows={4} filters={3} />}>
         {(alerts) => {
           const shown = alerts.filter((alert) => (filter === 'urgent' ? alert.level === 'urgent' : filter === 'unassigned' ? alert.owner === null : true));
           return shown.length === 0 ? (

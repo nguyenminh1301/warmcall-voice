@@ -1,81 +1,227 @@
 /* Layout of the care-team app shell and the public shell. Colours and spacing come from tokens.css. */
 .app-shell {
+  --sidebar-width: 248px;
+  --sidebar-rail: 64px;
+  --sidebar-ease: 200ms linear;
   min-height: 100vh;
   display: grid;
-  grid-template-columns: 232px minmax(0, 1fr);
+  grid-template-columns: auto minmax(0, 1fr);
   font-family: var(--font-sans);
   color: var(--ink);
+  background: #fff;
 }
 
 .app-sidebar {
   position: sticky;
   top: 0;
+  z-index: 25;
+  width: var(--sidebar-width);
   height: 100vh;
-  overflow-y: auto;
   min-width: 0;
-  background: var(--surface-subtle);
-  border-right: 1px solid var(--line);
-  padding: 18px 14px;
+  background: #fff;
+  border-right: 1px solid #efebe6;
+  display: flex;
+  flex-direction: column;
+  transition: width var(--sidebar-ease);
+}
+
+.app-brand {
+  flex: none;
+  height: 64px;
+  display: flex;
+  align-items: center;
+  padding: 0 20px;
+  border-bottom: 1px solid #efebe6;
+  overflow: hidden;
+}
+
+.app-brand a {
+  flex: none;
+  transition: opacity var(--sidebar-ease);
+}
+
+.app-nav {
+  flex: 1;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: 4px 8px;
   display: flex;
   flex-direction: column;
   gap: 2px;
 }
 
-.app-brand {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 2px 10px 10px;
-}
-
-.app-brand img {
-  width: 124px;
-  height: auto;
-}
-
-.app-tag {
-  font-size: 11px;
-  color: var(--ink-muted);
-  background: #f1ece6;
-  border-radius: 6px;
-  padding: 1px 6px;
-}
-
+/* The icon sits at a fixed offset so it does not move when the sidebar collapses. */
 .app-nav-link {
   display: flex;
   align-items: center;
   gap: 10px;
-  min-height: 40px;
-  padding: 0 10px;
+  height: 38px;
+  flex: none;
+  padding: 0 15px;
   border-radius: 12px;
   position: relative;
-  color: var(--ink);
+  color: #4a423c;
   text-decoration: none;
   font-size: 14px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.app-nav-link svg {
+  flex: none;
+}
+
+.app-nav-link:hover {
+  color: var(--ink);
+  background: #faf8f5;
 }
 
 .app-nav-link[aria-current='page'] {
+  background: #f4f1ed;
+  color: var(--ink);
+}
+
+.app-nav-link:focus-visible,
+.app-account-button:focus-visible {
+  outline-offset: -2px;
+}
+
+.app-nav-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: opacity var(--sidebar-ease);
+}
+
+.app-nav-link .wc-count {
+  flex: none;
+  transition: opacity var(--sidebar-ease);
+}
+
+.app-count-neutral {
   background: #f1ece6;
-  font-weight: 500;
+  color: var(--ink);
 }
 
 .app-nav-group {
-  margin: 14px 0 4px;
-  padding: 0 10px;
+  margin: 16px 0 4px;
+  padding: 0 15px;
+  max-height: 18px;
   font-size: 12px;
-  color: var(--ink-faint);
+  line-height: 18px;
+  color: #a39a91;
+  white-space: nowrap;
+  overflow: hidden;
+  transition:
+    opacity var(--sidebar-ease),
+    max-height var(--sidebar-ease),
+    margin var(--sidebar-ease);
 }
 
-.app-sidebar-foot {
-  margin-top: auto;
-  padding-top: 16px;
+.app-account {
+  flex: none;
+  position: relative;
+  border-top: 1px solid #efebe6;
+}
+
+.app-account-button {
   display: flex;
-  flex-direction: column;
-  gap: 12px;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 12px 15px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  white-space: nowrap;
 }
 
-.app-sidebar-foot p {
+.app-account-avatar {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: #e3f2ea;
+  object-fit: cover;
+}
+
+.app-account-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.app-sidebar-user {
+  flex: none;
+  transition: opacity var(--sidebar-ease);
+}
+
+.app-account-menu {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: calc(100% + 4px);
+  z-index: 50;
+  padding: 6px;
+  border: 1px solid var(--color-line, #e8e3dd);
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: 0 18px 48px rgb(43 36 32 / 14%);
+}
+
+.app-account-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 40px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.app-account-item:hover {
+  background: #f4f1ed;
+  color: var(--ink);
+}
+
+.app-account-item svg {
+  flex: none;
+  color: #6b625a;
+}
+
+.app-account-divider {
+  height: 1px;
+  margin: 6px 4px;
+  background: #efebe6;
+}
+
+.app-account-error {
   margin: 0;
+  padding: 4px 10px;
+  font-size: 12px;
+  color: #b91c1c;
+}
+
+.app-account-note {
+  margin: 6px 0 0;
+  padding: 8px 10px 4px;
+  border-top: 1px solid #efebe6;
+  font-size: 12px;
+  line-height: 18px;
+  color: #6b625a;
 }
 
 .app-main-column {
@@ -88,35 +234,26 @@
   position: sticky;
   top: 0;
   z-index: 20;
-  background: var(--surface);
-  height: 60px;
-  border-bottom: 1px solid var(--line);
-  padding: 0 28px;
+  background: rgb(255 255 255 / 92%);
+  backdrop-filter: blur(12px);
+  height: 64px;
+  border-bottom: 1px solid #efebe6;
+  padding: 0 24px;
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 12px;
 }
 
 .app-topbar .wc-icon-btn {
-  width: 40px;
-  height: 40px;
+  width: 36px;
+  height: 36px;
   flex: none;
-}
-
-.app-topbar-logo {
-  display: none;
-  align-items: center;
-  min-height: 40px;
-}
-
-.app-topbar-logo img {
-  display: block;
-  width: 112px;
-  height: auto;
+  border-radius: 10px;
 }
 
 .app-topbar-title {
-  font-size: 14px;
+  flex: 1;
+  font-size: 15px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -128,60 +265,79 @@
 }
 
 .app-topbar-divider {
+  flex: none;
   width: 1px;
   height: 20px;
-  background: var(--line);
+  background: #efebe6;
 }
 
 .app-search {
-  margin-left: auto;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 40px;
-  width: 260px;
+  flex: none;
   max-width: 40%;
-  padding: 0 12px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-full);
-  color: var(--ink-muted);
 }
 
-.app-search input {
-  border: none;
-  outline: none;
-  background: transparent;
-  font: inherit;
-  color: var(--ink);
-  width: 100%;
-  min-width: 0;
+.app-search-toggle,
+.app-search-panel {
+  display: none;
 }
 
-.app-search:focus-within {
-  outline: 2px solid var(--ember);
-  outline-offset: 2px;
-}
-
-.app-top-chip {
+/* Top-bar buttons are 36px tall; links need their own colour because the global link rule would override utilities. */
+.app-btn-primary,
+.app-pill-transfer {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  height: 40px;
-  padding: 0 14px;
-  border-radius: var(--radius-full);
-  background: var(--surface-muted);
+  justify-content: center;
+  flex: none;
+  gap: 6px;
+  height: 36px;
+  padding: 0 16px;
+  border-radius: 999px;
   font-size: 13px;
-  color: var(--ink);
+  font-weight: 500;
   text-decoration: none;
   white-space: nowrap;
 }
 
+.app-btn-primary,
+.app-btn-primary:hover {
+  background: var(--ink);
+  color: #fff;
+}
+
+.app-pill-transfer,
+.app-pill-transfer:hover {
+  background: #fdeee3;
+  color: #8f3e12;
+}
+
+.app-bead {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ember);
+  animation: app-bead-pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes app-bead-pulse {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+
+  50% {
+    transform: scale(1.15);
+  }
+}
+
+/* The page column is centred in the area right of the sidebar so wide screens have no blank band. */
 .app-main {
-  padding: 28px 28px 40px;
+  padding: 36px 40px 56px;
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 24px;
   width: 100%;
+  max-width: 1600px;
+  margin-inline: auto;
   min-width: 0;
 }
 
@@ -192,7 +348,7 @@
   font-weight: 400;
 }
 
-/* Touch targets: at least 40px inside the app. */
+/* Touch targets: page buttons are 40px inside the app. */
 .app-shell .wc-btn-sm,
 .app-shell .wc-chip,
 .app-shell .wc-seg button {
@@ -216,112 +372,90 @@
   max-width: 80ch;
 }
 
-/* Collapsed icon rail (desktop). */
-.app-shell.is-collapsed {
-  grid-template-columns: 68px minmax(0, 1fr);
+/* Loading placeholder; sized by the page that uses it. */
+.app-skeleton {
+  display: block;
+  background: #f1ece6;
+  border-radius: 12px;
+  animation: app-skeleton-pulse 1.4s ease-in-out infinite;
 }
 
-.is-collapsed .app-sidebar {
-  padding: 18px 10px;
-  align-items: center;
+@keyframes app-skeleton-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+
+  50% {
+    opacity: 0.55;
+  }
 }
 
-.is-collapsed .app-brand,
-.is-collapsed .app-nav-group,
-.is-collapsed .app-sidebar-note,
-.is-collapsed .app-sidebar-user {
-  display: none;
+/* Desktop: the sidebar collapses to a 64px icon rail. Labels fade; icons keep their place. */
+@media (min-width: 1024px) {
+  .app-shell.is-collapsed .app-sidebar {
+    width: var(--sidebar-rail);
+  }
+
+  .is-collapsed .app-brand a,
+  .is-collapsed .app-nav-label,
+  .is-collapsed .app-nav-link .wc-count,
+  .is-collapsed .app-sidebar-user {
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .is-collapsed .app-brand a {
+    visibility: hidden;
+    transition:
+      opacity var(--sidebar-ease),
+      visibility 0s linear 200ms;
+  }
+
+  .is-collapsed .app-nav-group {
+    opacity: 0;
+    max-height: 0;
+    margin-top: 8px;
+    margin-bottom: 0;
+  }
+
+  .is-collapsed .app-account-menu {
+    right: auto;
+    width: 240px;
+  }
 }
 
-.is-collapsed .app-nav-link {
-  width: 44px;
-  justify-content: center;
-  padding: 0;
-}
-
-.is-collapsed .app-nav-label {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
-.is-collapsed .app-nav-link .wc-count {
-  position: absolute;
-  top: 2px;
-  right: 0;
-  transform: scale(0.85);
-}
-
-.is-collapsed .app-sidebar-foot {
-  padding-top: 8px;
-}
-
-.is-collapsed .app-sidebar-foot > div {
-  padding: 10px 0;
-}
-
-/* Below 1024px the sidebar is an overlay drawer opened from the top bar. */
+/* Below 1024px the sidebar is a sheet that slides in from the left. */
 @media (max-width: 1023.98px) {
-  .app-shell,
-  .app-shell.is-collapsed {
+  .app-shell {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .app-sidebar,
-  .is-collapsed .app-sidebar {
+  .app-sidebar {
     position: fixed;
     z-index: 40;
     inset: 0 auto 0 0;
-    width: min(300px, 86vw);
+    width: 288px;
+    max-width: 100vw;
     height: 100dvh;
-    padding: 18px 14px;
-    align-items: stretch;
     box-shadow: var(--shadow-card);
     transform: translateX(-100%);
     visibility: hidden;
     transition:
-      transform 0.2s ease,
-      visibility 0s linear 0.2s;
+      transform 300ms var(--ease-sheet, cubic-bezier(0.22, 1, 0.36, 1)),
+      visibility 0s linear 300ms;
   }
 
   .is-drawer-open .app-sidebar {
     transform: none;
     visibility: visible;
     transition:
-      transform 0.2s ease,
+      transform 300ms var(--ease-sheet, cubic-bezier(0.22, 1, 0.36, 1)),
       visibility 0s;
   }
 
-  .is-collapsed .app-brand,
-  .is-collapsed .app-nav-group,
-  .is-collapsed .app-sidebar-note,
-  .is-collapsed .app-sidebar-user {
-    display: revert;
-  }
-
-  .is-collapsed .app-nav-link {
-    width: auto;
-    justify-content: flex-start;
-    padding: 0 10px;
-  }
-
-  .is-collapsed .app-nav-label {
-    position: static;
-    width: auto;
-    height: auto;
-    clip-path: none;
-  }
-
-  .is-collapsed .app-nav-link .wc-count {
-    position: static;
-    transform: none;
-  }
-
   .app-nav-link {
-    min-height: 44px;
+    height: 44px;
   }
 
   .app-scrim {
@@ -329,19 +463,24 @@
     position: fixed;
     inset: 0;
     z-index: 30;
-    background: rgb(31 25 21 / 45%);
+    background: rgb(0 0 0 / 45%);
+    opacity: 0;
+    visibility: hidden;
+    transition:
+      opacity 300ms var(--ease-sheet, cubic-bezier(0.22, 1, 0.36, 1)),
+      visibility 0s linear 300ms;
+  }
+
+  .is-drawer-open .app-scrim {
+    opacity: 1;
+    visibility: visible;
+    transition:
+      opacity 300ms var(--ease-sheet, cubic-bezier(0.22, 1, 0.36, 1)),
+      visibility 0s;
   }
 
   .app-topbar {
     padding: 0 16px;
-  }
-
-  .app-topbar-logo {
-    display: inline-flex;
-  }
-
-  .app-topbar-divider {
-    display: none;
   }
 
   .app-main {
@@ -349,20 +488,53 @@
   }
 }
 
+/* Phones: toggle, divider and title only; search, transfer alert and the primary action become icon buttons. */
 @media (max-width: 639.98px) {
-  .app-search,
-  .app-top-org,
-  .app-topbar-title {
+  .app-topbar {
+    padding: 0 12px;
+    gap: 8px;
+  }
+
+  .app-topbar .wc-icon-btn {
+    width: 40px;
+    height: 40px;
+  }
+
+  .app-search {
     display: none;
   }
 
-  .app-topbar {
-    gap: 10px;
+  .app-search-toggle {
+    display: inline-flex;
   }
 
-  .app-topbar .app-top-chip:last-child,
-  .app-topbar > .wc-pill {
-    margin-left: auto;
+  .app-search-panel {
+    display: block;
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    padding: 12px 16px;
+    background: #fff;
+    border-bottom: 1px solid #efebe6;
+    box-shadow: 0 12px 24px rgb(43 36 32 / 8%);
+  }
+
+  .app-btn-primary,
+  .app-pill-transfer {
+    width: 40px;
+    height: 40px;
+    padding: 0;
+  }
+
+  .app-pill-text,
+  .app-btn-text {
+    display: none;
+  }
+
+  .app-bead {
+    width: 10px;
+    height: 10px;
   }
 
   .app-page-title {
@@ -373,8 +545,20 @@
 
 @media (prefers-reduced-motion: reduce) {
   .app-sidebar,
-  .is-drawer-open .app-sidebar {
+  .is-drawer-open .app-sidebar,
+  .app-scrim,
+  .is-drawer-open .app-scrim,
+  .app-brand a,
+  .app-nav-label,
+  .app-nav-link .wc-count,
+  .app-nav-group,
+  .app-sidebar-user {
     transition: none;
+  }
+
+  .app-bead,
+  .app-skeleton {
+    animation: none;
   }
 }
 

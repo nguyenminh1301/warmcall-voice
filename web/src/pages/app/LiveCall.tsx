@@ -2,6 +2,7 @@ import { Link, useParams } from 'react-router';
 import type { CallDetailResponse, TurnItem } from '@shared/api-types';
 import { Avatar, Banner, Card, EmptyState, Icon, LatencyBar, LiveIndicator, StatusPill, buttonClass } from '../../components';
 import { HandoffChip, LiveTranscript } from '../../components/live';
+import { DetailSkeleton, LoadingRegion } from '../../components/app/QueryState';
 import { reasonCodeInfo } from '../live/handoff';
 import { formatClock, residentPhoto } from '../live/format';
 import { useElapsedSeconds, useLiveCall } from '../live/hooks';
@@ -141,7 +142,11 @@ export function LiveCallPage() {
       {error !== undefined && detail === undefined && (
         <Banner tone="danger">This call could not be loaded. {error.message}</Banner>
       )}
-      {loading && detail === undefined && error === undefined && callId !== null && <p className="live-caption">Loading the call…</p>}
+      {loading && detail === undefined && error === undefined && callId !== null && (
+        <LoadingRegion what="the call">
+          <DetailSkeleton />
+        </LoadingRegion>
+      )}
       {detail !== undefined && (
         <>
           <Header detail={detail} elapsed={elapsed} />

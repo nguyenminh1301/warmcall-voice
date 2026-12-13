@@ -1,0 +1,97 @@
+/* Call screens: only what Tailwind utilities cannot express (keyframes, narrow-screen caption trimming). */
+.call-page :focus-visible {
+  outline: 2px solid #e06a1f;
+  outline-offset: 2px;
+}
+
+@keyframes call-pulse {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.15);
+  }
+}
+
+@keyframes call-level {
+  0%,
+  100% {
+    transform: scaleX(0.35);
+  }
+  50% {
+    transform: scaleX(0.9);
+  }
+}
+
+@keyframes call-progress {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(250%);
+  }
+}
+
+@keyframes call-line-in {
+  from {
+    transform: translateY(8px);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+
+@keyframes call-dot {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+.call-pulse {
+  animation: call-pulse 1.6s ease-in-out infinite;
+}
+
+.call-level {
+  transform-origin: left center;
+  animation: call-level 1.1s ease-in-out infinite;
+}
+
+.call-level[data-quiet='true'] {
+  animation: none;
+  transform: scaleX(0.08);
+}
+
+.call-progress {
+  animation: call-progress 1.8s ease-in-out infinite;
+}
+
+.call-dot {
+  animation: call-dot 1s ease-in-out infinite;
+}
+
+/* The newest caption slides up but is never invisible while it does. */
+.call-line {
+  animation: call-line-in 0.28s var(--ease-sheet, ease-out);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .call-pulse,
+  .call-level,
+  .call-progress,
+  .call-dot,
+  .call-line {
+    animation: none;
+  }
+}
+
+/* On phones the captions sit under the card and show only the last two lines. */
+@media (max-width: 767px) {
+  .call-captions-list > .call-line:nth-last-child(n + 3) {
+    display: none;
+  }
+}
