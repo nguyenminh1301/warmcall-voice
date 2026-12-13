@@ -1,7 +1,7 @@
-import { useCallback } from 'react';
-import { Outlet, Route, Routes } from 'react-router';
+import { useCallback, useEffect } from 'react';
+import { Navigate, Outlet, Route, Routes, useLocation, useNavigate } from 'react-router';
 import type { AlertItem, CallSummary, ServerEvent } from '@shared/api-types';
-import { useApi, useEventStream } from './api/client';
+import { UNAUTHORIZED_EVENT, useApi, useEventStream } from './api/client';
 import { AppShell } from './components/AppShell';
 import { PublicShell } from './components/PublicShell';
 import { Placeholder } from './pages/Placeholder';
@@ -23,11 +23,21 @@ import { BrowserCallPage } from './pages/public/BrowserCall';
 import { GuestCallPage } from './pages/public/GuestCall';
 import { TryItPage } from './pages/public/TryIt';
 
-/** Care-team layout: keeps the sidebar badges (live calls, open alerts) current from the event stream. */
+/** Where the sign-in page sends the visitor back to after the key is accepted. */
+function signInPath(pathname: string, search: string): string {
+  return `/app/sign-in?next=${encodeURIComponent(pathname + search)}`;
+}
+
+/**
+ * Care-team layout: the whole care app needs the admin key. It keeps the sidebar badges (live calls,
+ * open alerts) current from the event stream, and returns to sign-in when the session ends.
+ */
 function AppLayout() {
-  const { admin } = useAdmin();
-  const live = useApi<CallSummary[]>('/api/calls?status=in_progress');
-  const alerts = useApi<AlertItem[]>('/api/alerts?status=open');
+  const { admin, ready } = useAdmin();
+  const { pathname, search } = useLocation();
+  const navigate = useNavigate();
+  const live = useApi<CallSummary[]>(admin ? '/api/calls?status=in_progress' : null);
+  const alerts = useApi<AlertItem[]>(admin ? '/api/alerts?status=open' : null);
   const reloadLive = live.reload;
   const reloadAlerts = alerts.reload;
   const onEvent = useCallback(
@@ -37,9 +47,21 @@ function AppLayout() {
     },
     [reloadLive, reloadAlerts],
   );
-  useEventStream(onEvent);
+  useEventStream(onEvent, { enabled: admin });
+  useEffect(() => {
+    const onUnauthorized = () => {
+      void navigate(signInPath(pathname, search), { replace: true });
+    };
+    window.addEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
+    return () => {
+      window.removeEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
+    };
+  }, [navigate, pathname, search]);
+
+  if (!ready) return <div style={{ minHeight: '100vh' }} aria-busy="true" />;
+  if (!admin) return <Navigate replace to={signInPath(pathname, search)} />;
   return (
-    <AppShell liveCalls={live.data?.length ?? 0} openAlerts={alerts.data?.length ?? 0} admin={admin}>
+    <AppShell liveCalls={live.data?.length ?? 0} openAlerts={alerts.data?.length ?? 0}>
       <Outlet />
     </AppShell>
   );
@@ -56,6 +78,7 @@ function PublicLayout() {
 export function App() {
   return (
     <Routes>
+      <Route path="/app/sign-in" element={<SignInPage />} />
       <Route path="/app" element={<AppLayout />}>
         <Route index element={<TodayPage />} />
         <Route path="live" element={<LiveCallsPage />} />
@@ -69,7 +92,6 @@ export function App() {
         <Route path="alerts" element={<AlertsPage />} />
         <Route path="models" element={<ModelsPage />} />
         <Route path="settings" element={<SettingsPage />} />
-        <Route path="sign-in" element={<SignInPage />} />
         <Route path="*" element={<Placeholder title="Page not found" note="There is no such page in the care app." />} />
       </Route>
       {/* The call screens draw their own top bar, so they sit outside the public site shell. */}

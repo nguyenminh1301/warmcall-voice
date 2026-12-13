@@ -36,7 +36,7 @@ You can be talking to Wren, the agent, in under a minute:
 |--------|-------|
 | Phone | Call the demo number given in the hackathon submission (a US number; US and Canadian callers can also get a callback). |
 | Browser | Open the service URL (the Try-it page at `/`) and press the call button. No account needed. |
-| Coordinator dashboard | `/app` on the same URL. Admin actions and the live call view need the admin token from the submission. |
+| Coordinator dashboard | `/app` on the same URL. The whole care app needs the admin key from the submission; only the Try-it page is public. |
 
 Things to say:
 

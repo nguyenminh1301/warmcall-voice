@@ -50,14 +50,13 @@ const NAV_GROUPS: NavGroup[] = [
 
 const SEARCH_PAGES = NAV_GROUPS.flatMap((group) => group.items).map((item) => ({ label: item.label, to: item.to }));
 
-type ExtraIconName = 'transfers' | 'chevronUpDown' | 'arrowUpRight' | 'signOut' | 'signIn';
+type ExtraIconName = 'transfers' | 'chevronUpDown' | 'arrowUpRight' | 'signOut';
 
 const EXTRA_ICON_PATHS: Record<ExtraIconName, ReactNode> = {
   transfers: <path d="M7 7h11l-3-3M17 17H6l3 3" />,
   chevronUpDown: <path d="m8 9 4-4 4 4M8 15l4 4 4-4" />,
   arrowUpRight: <path d="M7 17 17 7M8 7h9v9" />,
   signOut: <path d="M9 4H5v16h4M16 8l4 4-4 4M20 12H9" />,
-  signIn: <path d="M15 4h4v16h-4M8 8l-4 4 4 4M4 12h11" />,
 };
 
 function isExtraIcon(name: string): name is ExtraIconName {
@@ -126,13 +125,11 @@ interface AppShellProps {
   liveCalls?: number;
   /** Number of open alerts, shown as the neutral badge on "Alerts". Hidden at zero. */
   openAlerts?: number;
-  /** Whether the visitor holds an admin session. */
-  admin?: boolean;
   children: ReactNode;
 }
 
-/** Account button at the foot of the sidebar. Its popover holds settings, the website link, sign in or out, and the fictional-data notice. */
-function AccountMenu({ admin, rail, onChoose }: { admin: boolean; rail: boolean; onChoose: () => void }) {
+/** Account button at the foot of the sidebar. Its popover holds settings, the website link, sign out, and the fictional-data notice. */
+function AccountMenu({ rail, onChoose }: { rail: boolean; onChoose: () => void }) {
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const root = useRef<HTMLDivElement>(null);
@@ -169,7 +166,7 @@ function AccountMenu({ admin, rail, onChoose }: { admin: boolean; rail: boolean;
     apiSend('DELETE', '/api/admin/session')
       .then(() => {
         // A full load makes every page, and the admin check, start from the signed-out state.
-        window.location.assign('/app');
+        window.location.assign('/app/sign-in');
       })
       .catch((cause: unknown) => {
         setError(cause instanceof Error ? cause.message : 'Sign out failed.');
@@ -197,17 +194,10 @@ function AccountMenu({ admin, rail, onChoose }: { admin: boolean; rail: boolean;
             Back to website
           </Link>
           <div className="app-account-divider" role="separator" />
-          {admin ? (
-            <button type="button" className={itemClass} onClick={signOut}>
-              <ShellIcon name="signOut" size={18} />
-              Sign out
-            </button>
-          ) : (
-            <Link to="/app/sign-in" className={itemClass} onClick={choose}>
-              <ShellIcon name="signIn" size={18} />
-              Sign in
-            </Link>
-          )}
+          <button type="button" className={itemClass} onClick={signOut}>
+            <ShellIcon name="signOut" size={18} />
+            Sign out
+          </button>
           {error !== null && <p role="alert" className="app-account-error">{error}</p>}
           <p className="app-account-note">Demo data. Sunrise Care and its residents are fictional.</p>
         </div>
@@ -236,7 +226,7 @@ function AccountMenu({ admin, rail, onChoose }: { admin: boolean; rail: boolean;
   );
 }
 
-export function AppShell({ liveCalls = 0, openAlerts = 0, admin = false, children }: AppShellProps) {
+export function AppShell({ liveCalls = 0, openAlerts = 0, children }: AppShellProps) {
   const { pathname } = useLocation();
   const drawerMode = useDrawerMode();
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -369,7 +359,7 @@ export function AppShell({ liveCalls = 0, openAlerts = 0, admin = false, childre
             </div>
           ))}
         </div>
-        <AccountMenu admin={admin} rail={rail} onChoose={() => { setDrawerOpen(false); }} />
+        <AccountMenu rail={rail} onChoose={() => { setDrawerOpen(false); }} />
       </nav>
       <div className="app-scrim" aria-hidden="true" onClick={() => { closeDrawer(true); }} />
       <div ref={mainColumn} className="app-main-column">
