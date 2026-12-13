@@ -149,6 +149,12 @@ export function listCalls(db: Database, filter: CallFilter, viewer: Viewer): Cal
     where.push('c.view_key = ?');
     args.push(filter.viewKey);
   }
+  if (!viewer.admin) {
+    // A non-admin only ever sees their own call; without a view key they see none.
+    if (viewer.viewKey === null || viewer.viewKey === undefined) return [];
+    where.push('c.view_key = ?');
+    args.push(viewer.viewKey);
+  }
   const limit = Math.min(Math.max(filter.limit ?? 50, 1), 200);
   args.push(limit);
   const sql = `${CALL_SELECT} ${where.length > 0 ? `WHERE ${where.join(' AND ')}` : ''}
@@ -196,10 +202,10 @@ export type CallDetailResult =
   | { ok: true; detail: CallDetailResponse }
   | { ok: false; reason: 'not_found' };
 
-/** Guest calls need an admin or the call's own view key; otherwise they look absent. */
+/** Calls need an admin or the call's own view key (resident calls too); otherwise they look absent. */
 export function getCallDetail(db: Database, id: number, viewer: Viewer): CallDetailResult {
   const row = db.prepare<[number], CallRow>(`${CALL_SELECT} WHERE c.id = ?`).get(id);
-  if (!row || (isGuestRow(row) && !canReadGuestCall(row, viewer))) {
+  if (!row || !canReadGuestCall(row, viewer)) {
     return { ok: false, reason: 'not_found' };
   }
   const turns = db

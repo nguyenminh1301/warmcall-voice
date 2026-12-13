@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { EventName, EventPayloads, ServerEvent } from '@shared/api-types';
 
+/** Fired on `window` when a care API request is refused for lack of an admin session. */
+export const UNAUTHORIZED_EVENT = 'warmcall:unauthorized';
+
 export class ApiError extends Error {
   readonly status: number;
   readonly body: unknown;
@@ -31,6 +34,10 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
     } catch {
       parsed = text;
     }
+  }
+  if (response.status === 401 && path !== '/api/admin/session') {
+    // The admin session ended (expired or the server restarted); the care app returns to sign-in.
+    window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
   }
   if (!response.ok) {
     const detail =
@@ -106,6 +113,8 @@ const EVENT_NAMES: EventName[] = [
 ];
 
 export interface EventStreamOptions {
+  /** Set to false to keep the stream closed (for example before sign-in). */
+  enabled?: boolean;
   /** Adds one guest call in full to the stream (browser guests watching their own call). */
   viewKey?: string;
 }
@@ -119,9 +128,10 @@ export function useEventStream(
   useEffect(() => {
     handler.current = onEvent;
   });
-  const { viewKey } = options;
+  const { viewKey, enabled = true } = options;
 
   useEffect(() => {
+    if (!enabled) return;
     const url = viewKey === undefined ? '/api/events' : `/api/events?viewKey=${encodeURIComponent(viewKey)}`;
     const source = new EventSource(url);
     const listeners = EVENT_NAMES.map((name) => {
@@ -140,5 +150,5 @@ export function useEventStream(
       for (const [name, listener] of listeners) source.removeEventListener(name, listener as EventListener);
       source.close();
     };
-  }, [viewKey]);
+  }, [viewKey, enabled]);
 }

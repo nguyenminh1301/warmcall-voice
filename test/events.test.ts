@@ -50,16 +50,24 @@ describe('EventBus filtering', () => {
     redacted: { callId: 1 },
   };
 
-  it('gives guest events to admins and the matching view key in full, others metadata only', () => {
+  it('gives events to admins and the matching view key in full, and nothing to anyone else', () => {
     expect(payloadFor(message, { admin: true, viewKey: null })).toBe(message.full);
     expect(payloadFor(message, { admin: false, viewKey: VIEW_KEY })).toBe(message.full);
-    expect(payloadFor(message, { admin: false, viewKey: 'd'.repeat(32) })).toBe(message.redacted);
-    expect(payloadFor(message, { admin: false, viewKey: null })).toBe(message.redacted);
+    expect(payloadFor(message, { admin: false, viewKey: 'd'.repeat(32) })).toBeNull();
+    expect(payloadFor(message, { admin: false, viewKey: null })).toBeNull();
   });
 
-  it('gives resident events to everyone in full', () => {
+  it('applies the same rule to resident events: only admins and the call own view key see them', () => {
     const resident = { ...message, guest: false };
-    expect(payloadFor(resident, { admin: false, viewKey: null })).toBe(resident.full);
+    expect(payloadFor(resident, { admin: false, viewKey: null })).toBeNull();
+    expect(payloadFor(resident, { admin: false, viewKey: 'd'.repeat(32) })).toBeNull();
+    expect(payloadFor(resident, { admin: false, viewKey: VIEW_KEY })).toBe(resident.full);
+    expect(payloadFor(resident, { admin: true, viewKey: null })).toBe(resident.full);
+  });
+
+  it('never matches a null view key against a null message view key', () => {
+    const noKey = { ...message, viewKey: null };
+    expect(payloadFor(noKey, { admin: false, viewKey: null })).toBeNull();
   });
 
   it('stops delivering after unsubscribe and survives a throwing subscriber', () => {
@@ -153,7 +161,7 @@ describe('database hooks', () => {
     ctx = setup();
   });
 
-  it('publishes every alert insert; guest alerts are admin only', () => {
+  it('publishes every alert insert; alerts are admin only', () => {
     const { db, messages } = ctx;
     insertAlert(db, { personId: 1, level: 'urgent', reason: 'Fell', quote: 'I fell' });
     const guest = createGuest(db, { now: new Date() });
@@ -161,7 +169,8 @@ describe('database hooks', () => {
     const alerts = messages.filter((m) => m.event === 'alert.created');
     expect(alerts).toHaveLength(2);
     expect(alerts[0]).toMatchObject({ guest: false, full: { alert: { level: 'urgent', reason: 'Fell' } } });
-    expect(payloadFor(alerts[0] as BusMessage, { admin: false, viewKey: null })).not.toBeNull();
+    expect(payloadFor(alerts[0] as BusMessage, { admin: false, viewKey: null })).toBeNull();
+    expect(payloadFor(alerts[0] as BusMessage, { admin: true, viewKey: null })).not.toBeNull();
     expect(alerts[1]).toMatchObject({ guest: true, redacted: null });
     expect(payloadFor(alerts[1] as BusMessage, { admin: false, viewKey: null })).toBeNull();
     expect(payloadFor(alerts[1] as BusMessage, { admin: true, viewKey: null })).not.toBeNull();
@@ -203,10 +212,15 @@ describe('GET /api/events', () => {
   });
 
   it('answers with event-stream headers, a retry hint and delivers events', async () => {
-    const response = await app.inject({ method: 'GET', url: '/api/events', payloadAsStream: true });
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/events',
+      headers: { authorization: 'Bearer admin-secret-value' },
+      payloadAsStream: true,
+    });
     expect(response.statusCode).toBe(200);
     expect(response.headers['content-type']).toBe('text/event-stream');
-    expect(response.headers['cache-control']).toBe('no-cache');
+    expect(response.headers['cache-control']).toBe('no-store');
 
     const stream = response.stream();
     const chunks: string[] = [];
@@ -221,7 +235,7 @@ describe('GET /api/events', () => {
     stream.destroy();
   });
 
-  it('hides guest call text from public subscribers but not from the matching view key or admin', async () => {
+  it('refuses the stream without a key and hides call text from other view keys', async () => {
     const guest = createGuest(db, { now: new Date() });
     const open = async (url: string, headers: Record<string, string> = {}) => {
       const response = await app.inject({ method: 'GET', url, headers, payloadAsStream: true });
@@ -229,7 +243,8 @@ describe('GET /api/events', () => {
       response.stream().on('data', (chunk: Buffer) => chunks.push(chunk.toString()));
       return { chunks, close: () => response.stream().destroy() };
     };
-    const publicSub = await open('/api/events');
+    expect((await app.inject({ method: 'GET', url: '/api/events' })).statusCode).toBe(401);
+    const otherSub = await open(`/api/events?viewKey=${'d'.repeat(32)}`);
     const ownSub = await open(`/api/events?viewKey=${VIEW_KEY}`);
     const adminSub = await open('/api/events', { authorization: 'Bearer admin-secret-value' });
 
@@ -249,15 +264,19 @@ describe('GET /api/events', () => {
       expect(adminSub.chunks.join('')).toContain('private words');
       expect(ownSub.chunks.join('')).toContain('private words');
     });
-    const publicText = publicSub.chunks.join('');
-    expect(publicText).toContain('event: call.started');
-    expect(publicText).toContain('event: call.turn');
-    expect(publicText).not.toContain('private words');
-    for (const sub of [publicSub, ownSub, adminSub]) sub.close();
+    const otherText = otherSub.chunks.join('');
+    expect(otherText).not.toContain('event: call.');
+    expect(otherText).not.toContain('private words');
+    for (const sub of [otherSub, ownSub, adminSub]) sub.close();
   });
 
   it('removes the subscriber when the client disconnects', async () => {
-    const response = await app.inject({ method: 'GET', url: '/api/events', payloadAsStream: true });
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/events',
+      headers: { authorization: 'Bearer admin-secret-value' },
+      payloadAsStream: true,
+    });
     response.stream().resume();
     response.stream().destroy();
     // A later publish must not throw even though the subscriber is gone.
