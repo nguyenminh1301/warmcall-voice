@@ -142,6 +142,10 @@ npm run point-webhooks -- --base https://your-service.onrender.com
    This sets the phone number's voice URL and the TwiML App's voice URL to `<base>/twiml/inbound` and prints each change.
 3. Add an uptime monitor on `/health`.
 
+### Hosting cost policy
+
+To save cost the Render service stays suspended by default and runs only during development or demo sessions. Resume it when a session starts and suspend it again when it ends; resuming takes about a minute, so wait for `/health` to return OK before testing calls. While it is suspended, calls to the Twilio number fail, which is expected. Suspending keeps the service, its environment variables and its disk.
+
 Outbound calls stop by themselves when the Twilio spend reaches the budget minus `TWILIO_OUTBOUND_STOP_REMAINING_USD`, when the balance cannot be read, or when the start balance is unset. Inbound calls keep working. Before making the repository public, scan the full Git history for committed keys. The command prints the commit, file and kind of each hit, never the secret, and exits with 1 on a hit:
 
 ```bash
