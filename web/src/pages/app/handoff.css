@@ -94,3 +94,37 @@
   max-height: 100%;
   overflow-y: auto;
 }
+
+/* Phones: the transfer dialog fills the screen width and its buttons wrap at 44px. */
+@media (max-width: 767.98px) {
+  .handoff-stage {
+    min-height: 0;
+    padding: 12px;
+    align-items: flex-start;
+  }
+
+  .handoff-dialog-wide {
+    max-height: none;
+  }
+
+  .handoff-top {
+    flex-wrap: wrap;
+  }
+
+  .handoff-top .handoff-side {
+    margin-left: 0;
+  }
+
+  .handoff-actions {
+    flex-wrap: wrap;
+  }
+
+  .handoff-actions .wc-btn {
+    flex: 1 1 140px;
+    min-height: 44px;
+  }
+
+  .handoff-duty .wc-switch {
+    min-height: 44px;
+  }
+}

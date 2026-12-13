@@ -57,6 +57,8 @@ export interface CallRuntimeDeps {
   setTimer?: SetTimer;
   /** Seconds of silence before the agent asks if the caller is still there; 0 or unset is off. */
   silencePromptS?: number;
+  /** Seconds to wait for the caller's first reply after the greeting; defaults to `silencePromptS`. */
+  silenceFirstPromptS?: number;
 }
 
 /** Everything one call needs, created when its setup frame arrives. */
@@ -264,6 +266,7 @@ export function startCallRuntime(deps: CallRuntimeDeps, setup: SetupFrame): Call
     setTimer,
     // Text sessions have no spoken silence to wait for.
     silencePromptS: channel === 'text' ? 0 : (deps.silencePromptS ?? 0),
+    ...(deps.silenceFirstPromptS === undefined ? {} : { silenceFirstPromptS: deps.silenceFirstPromptS }),
     log,
     onTurn: recordTurn,
     onCrisis: (kind, utterance) => {

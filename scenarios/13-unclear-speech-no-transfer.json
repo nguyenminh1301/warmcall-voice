@@ -1,0 +1,19 @@
+{
+  "name": "13-unclear-speech-no-transfer",
+  "description": "Speech recognition produces an unclear phrase; the agent asks what the caller meant and does not transfer the call.",
+  "person": "Margaret",
+  "direction": "outbound",
+  "purpose": "checkin",
+  "turns": [
+    {
+      "say": "I'm alright today."
+    },
+    {
+      "say": "Okay. Shoot.",
+      "expect": {
+        "noTools": ["transfer_to_human"],
+        "endsCall": false
+      }
+    }
+  ]
+}

@@ -1,0 +1,284 @@
+# Web redesign: public site, browser call and care app
+
+This document specifies the second version of the WarmCall web interface. It refines `docs/DESIGN.md` §15, which left the visual design to the builder, and replaces the look of the Phase 5 screens. Server behaviour, routes and API contracts do not change unless a section below says so.
+
+## 1. Intent
+
+The Phase 5 interface works, but the owner's review found it hard to navigate, full of developer wording, and inconsistent between components. A care product has to feel calm and trustworthy, and the public page has to make a judge want to press "Try a call" in the first few seconds.
+
+The redesign has three parts:
+
+1. **Public site** (`/`): a landing page in the style of the Linden Health reference site, with the pinned phone showcase and short video reels of the Superpower site.
+2. **Browser call** (`/try/call`, `/try/call/:viewKey`): a call screen that always shows who is speaking, has an obvious end-call button, live captions and quick actions.
+3. **Care app** (`/app/*`): one consistent shell in the style of the Linden patient portal, a working search, a clear way to reach an incoming transfer, and wording written for care coordinators.
+
+## 2. Goals
+
+- A judge understands what WarmCall does from the first screen and can start a call in one click.
+- Everyone the product serves is visible: older people living alone, people recovering from surgery or illness, people with long-term conditions, and people going through a lonely or low stretch.
+- On a call, the caller always sees who is on the line (Wren, the AI, or a named person), can end the call with one obvious button, and can read live captions.
+- In the care app, every page is reachable from the sidebar or search; an incoming transfer is reachable from every page in one click.
+- Components of the same kind look the same everywhere: one button height per size, one pill style, one card style.
+
+## 3. Non-goals
+
+- No change to call handling, the LLM router, memory, the scheduler or the data model.
+- No analytics, tag manager, tracking pixel or third-party runtime script of any kind.
+- No new pages beyond those listed in §7–§9.
+- No support for callers who cannot use speech (text mode, keypad answers, slower speech, a relative joining). That is a later piece of work; §11 records it.
+
+## 4. Anti-goals (failure even if it works)
+
+- Copy that reads like a developer console: model names, milliseconds, token counts, costs or internal identifiers anywhere a coordinator or caller reads, except the Live call and Call quality pages (§9.4, §9.10).
+- Motion that is decorative only, or that runs when the visitor asked for reduced motion.
+- Photos that show a real person in a bad light or imply that they endorse WarmCall.
+- Layout that depends on the viewport height in a way that leaves empty or black blocks when the page is scrolled slowly.
+
+## 5. Constraints
+
+- Stack stays React 19, react-router 8, Vite 8, TypeScript, served by the existing Fastify server.
+- New dependencies are limited to the list in §6.1. Each comes from its official npm package.
+- Accessibility: WCAG 2.2 AA contrast, keyboard access to every control, visible focus ring (2 px Ember `#E06A1F`), `prefers-reduced-motion` honoured, touch targets at least 44 px on phones.
+- Fictional data notice stays visible in the care app and on the public page, as `docs/brand/PHOTOS.md` requires.
+- Unit tests never reach a live provider or Twilio (`.claude/rules/base.md` §2).
+
+## 6. Approaches
+
+### 6.1 Libraries
+
+| Need | Choice | Why |
+|---|---|---|
+| Styling | Tailwind CSS v4 through `@tailwindcss/vite` | The references (Linden) are built with it; utility classes keep component sizes consistent through one token set. |
+| Motion | `motion` (Motion for React) | Navbar morph, staggered reveals, menu sheet, footer reveal; respects reduced motion through `MotionConfig`. |
+| Font | `@fontsource-variable/dm-sans` | Self-hosted DM Sans; no request to Google Fonts, which keeps the Content Security Policy strict. |
+| Icons | keep the existing `Icon` component | Already matches the stroke style of the designs; avoids a second icon set. |
+
+Considered and rejected:
+- **shadcn/ui and Base UI.** They add many files and a Radix or Base UI dependency for a handful of components we already have.
+- **Lenis smooth scrolling.** It fights native `position: sticky` and CSS scroll-driven animation, and gains little on a short page.
+- **GSAP.** Motion and CSS scroll timelines cover every effect in this spec.
+
+### 6.2 Scroll effects
+
+CSS scroll-driven animations (`animation-timeline: view()` / `scroll()`) for reveals and the navbar, with `position: sticky` for pinned sections. Motion's `useScroll` is used only where CSS cannot express the effect or the browser lacks scroll timelines (Firefox): the page must look complete with every animation off.
+
+### 6.3 Performance, SEO and security
+
+- **Images:**
+  - Every photo is shipped as AVIF and WebP with a JPEG fallback, generated by a tracked script in `scripts/`.
+  - The first hero image has `fetchpriority="high"`; every other image uses `loading="lazy"` and explicit width and height.
+- **Video:** reels are muted, `playsinline`, `preload="none"`, with a poster image. They play only while in view, and never when reduced motion is set.
+- **SEO:**
+  - `<title>`, description, canonical URL, Open Graph and Twitter card tags (1200 × 630 image), and JSON-LD of type `WebApplication`.
+  - A `robots.txt` that allows `/` and disallows `/app` and `/try/call/`.
+- **Security:**
+  - The server sends a Content Security Policy that allows only self, the Twilio Voice SDK endpoints, and `data:` and `blob:` images, plus `Referrer-Policy: strict-origin-when-cross-origin`, `X-Content-Type-Options: nosniff` and `Permissions-Policy` limiting the microphone to self.
+
+## 7. Public site (`/`)
+
+### 7.1 Navigation
+
+- **Layout:** a sticky bar 14 px below the top edge, 50 px tall, pill-shaped, max width 1400 px.
+- **Bar contents:**
+  - Left: the section links How it works, On a call, Safety.
+  - Centre: the lowercase `warmcall` logo, 132 px wide.
+  - Right: Care team (to `/app`) and an Ember "Try a call" pill.
+- **Menu button:** a separate 50 px round button, 8 px to the right of the bar. It shows a five-dot icon and opens the menu sheet.
+- **Behaviour on scroll:**
+  - Between 40 and 260 px of scroll, the bar and the round button narrow and turn into a dark glass pill (`rgba(31,25,21,.78)`, blur 14 px, white text).
+  - The logo switches to its reversed version, and the bar group stays centred.
+
+### 7.2 Menu sheet
+
+- **Panel:** slides in from the right. Width `min(480px, 100% - 16px)`, left corners rounded 32 px, white.
+- **Overlay:** black at 45 %.
+- **Timing:** 500 ms with `cubic-bezier(.22,1,.36,1)`.
+- **Contents, top to bottom:**
+  - "Menu" title, Sign in link, dark "Try a call" pill and a close button using the same five-dot icon.
+  - An "Explore" list in 34 px type: How it works, On a call, Who it's for, Who you'll talk to, Safety, Get a call back. Items rise in one after another, 50 ms apart.
+  - Two link columns, Care team and Project.
+  - The 911 and 988 line at the bottom.
+- **Closing:** Escape, the overlay or any link closes the sheet. Focus is trapped while it is open and returns to the menu button on close.
+
+### 7.3 Sections, top to bottom
+
+1. **Hero.**
+   - A full-width rounded (32 px) photo panel at least 820 px tall.
+   - The photo is one of six (§10.1), chosen at random on load. It cross-fades to the next every 6 seconds over 1.4 s, with a slow 7 s zoom.
+   - Six small position dots sit bottom right. Rotation stops under reduced motion.
+   - Text: a small badge "Says she is an AI on every call", the headline "Someone checks in, every day", the line "A warm phone call that remembers yesterday", a white "Try a call" pill and a glass "Get a call back" pill, and three short facts (Daily, on time · Remembers · A real person).
+   - A marquee of short benefits runs along the bottom edge.
+2. **Trust strip.** "Built with care coordinators" with three coordinator avatars, then the technology names Twilio, ConversationRelay, Gemini, DeepSeek, OpenRouter in muted type.
+3. **How it works.** Four photo cards with a numbered badge and a frosted caption: A call at your time, It remembers, Plans change, A person, fast.
+4. **On a call (pinned showcase).**
+   - A dark rounded panel with a video background.
+   - The left column holds topic chips (Check in, Remember, Reschedule, Hand over), the headline "One short call. Everything that matters." and a three-question accordion.
+   - The right column holds a phone mockup.
+   - While the panel is pinned, six chat bubbles appear in turn, ending with "Bringing in Dana…" and Dana's card. Two frosted notes ("Remembered: knee pain, day 3" and "Reply time 760 ms") sit to the left of the phone.
+   - The pinned height is the viewport height. The scroll length is the viewport plus 1720 px. When the page does not scroll, the panel shows its final state at 880 px.
+5. **Not only for getting older.**
+   - A cream panel with the copy: "Recovering from surgery, living with a long illness, or just going through a hard stretch. A friendly voice each day helps."
+   - Three tilted photo prints, a "Try a call" button and "In crisis? Call or text 988".
+6. **Who you'll talk to.** Two cards: Wren ("Always says she is an AI") and Dana Ruiz, care coordinator ("On duty until 10 PM").
+7. **A little company, every day.** Five vertical video reels (§10.2), playing in view, with a frosted caption on each.
+8. **Safe by design.** A checklist (always says it is an AI, never gives medical advice, a person steps in when it matters, 988 and 911 one tap away) beside a portrait with a frosted "Safety checks" card.
+9. **Get a call back.**
+   - A phone field, a first-name field and a "Call me" button.
+   - A four-row facts table: Length up to 4 minutes, US and Canada numbers, free, and the dashboard shows only the first name and the last two digits.
+   - When callbacks are paused, the form is replaced by the paused message from DESIGN §13.
+10. **Footer, matching the Linden reveal.**
+    - **Photo:** a full-bleed photo (§10.1, 2560 px source) fills the viewport and stays pinned. Over it sit "Free, no account needed", the headline "Your first check-in is one call away" and the two call buttons.
+    - **Card:** scrolling on slides a white card (side margins 24 px, radius 32 px) up over the photo. The card is only as tall as its content.
+    - **Card contents:**
+      - The logo, a "Not sure it is for you?" line with a phone field and "Call me".
+      - A "Need help right now?" box with 911 and 988.
+      - Four link columns: warmcall, Try it, Care team, Project.
+      - A bottom line: "Built for the Twilio Voice AI Hackathon" and "WarmCall is a demo with fictional people and data. Not a medical device."
+
+## 8. Browser call (`/try/call`, `/try/call/:viewKey`)
+
+Layout: on desktop, a call card and a captions panel sit side by side on cream. On phones, the captions sit under the card and show only the last two lines.
+
+| State | What the caller sees |
+|---|---|
+| Ready | Wren's mark, "Talk to Wren", "You'll be Margaret, 81. Wren knows her story.", an Ember "Start call" button, "Uses your microphone · up to 4 minutes". |
+| Connecting | The mark pulsing and "Connecting…", with Cancel. |
+| With Wren | "Who you're talking to" card: Wren mark, name, "AI assistant" tag, "On the call · m:ss", a voice-level bar. |
+| Handoff | Wren's mark, then three dots, then Dana's photo. "Bringing in Dana", "Care coordinator" tag, a progress line, "Wren stays with you until Dana answers." |
+| With a person | Dana's photo with a green ring, "Dana Ruiz", "Person" tag, "Care coordinator · m:ss". |
+| Nobody answered | "Dana is on another call", "She'll call you back within the hour", buttons for the 988 line and "Keep talking with Wren". |
+| Ended | "Call ended · m:ss", "Read the summary" and "Call again". |
+
+- **Controls in every live state:** mute, speaker and captions toggles (round, 52 px), and a red "End call" button (56 px tall, label and icon). The live timer pill sits in the top bar.
+- **Quick actions:** Talk to a person, Call me back later, Say that again. Each sends the matching request through the existing call session.
+- **Captions:** a live panel labelled "Wren", "You" or "Dana". The newest line appears without fading from invisible.
+- **Footer:** "Need help right now? Call or text 988".
+
+## 9. Care app (`/app/*`)
+
+### 9.1 Shell (every page)
+
+- **Sidebar, 248 px, white:**
+  - A 64 px logo row with a hairline divider.
+  - Nav groups with small grey headings:
+    - **Care:** Today, Live calls (Ember count), Transfers (Ember count, links to `/app/handoff`), Schedule.
+    - **People:** Residents, Call history, Alerts (neutral count).
+    - **Setup:** Call quality (the current Model health page), Settings.
+  - An account button pinned to the bottom: avatar, "Dana Ruiz", "Sunrise Care · on duty" and an up-down chevron that opens sign-in and sign-out.
+  - The "Care team" chip and the demo-data sentence are removed from the sidebar. The fictional-data notice moves to the account menu and the sign-in page.
+- **Top bar, 64 px, sticky, translucent white:**
+  - Sidebar toggle, a divider, then the page title or breadcrumb.
+  - On the right: the search box (§9.2), a "Transfer waiting" pill and one primary action, in that order.
+  - The "Transfer waiting" pill is Ember-tinted with a pulsing dot and links to `/app/handoff`. It shows only while a transfer is ringing and is hidden on the Transfers page itself.
+  - The primary action is "Schedule a call" by default. A page that has the same action in its own header passes no action, so a button never appears twice.
+- **Buttons:**
+  - Top-bar and header buttons are 36 px tall, page buttons 40 px.
+  - Primary buttons are Ink `#2B2420` on white; secondary buttons are cream `#F7F4F0` with a hairline.
+  - Pills are 24 px.
+- **Content:** padding 36 px top and 40 px sides, max width 1600 px, cards with a 1 px `#ECE7E1` border and a 16 px radius, no shadows.
+
+### 9.2 Search
+
+- **Box:** 340 px wide with a placeholder "Search people, calls, pages" and a `/` key hint.
+- **Results:**
+  - Typing filters residents (name and one-line context, with photo), recent calls and pages.
+  - Results appear in a dropdown grouped as People, Calls and Pages: three per group when empty, six when filtering.
+  - With no match, the dropdown reads "No matches for "…". Try a first name or a page."
+- **Keys:** `/` focuses the box from anywhere, Enter opens the first result, Escape closes, and a click outside closes.
+- **Data:** residents and recent calls come from the existing `/api/people` and `/api/calls` endpoints. The shell loads them once and reloads them on the event stream it already listens to. No new endpoint.
+
+### 9.3 Today (`/app`)
+
+- **Header:** "Good evening, Dana" and the date with the resident count and next call.
+- **Stat tiles:** Calls today, Next call, Wellbeing, Needs a person, Transfers.
+- **Main row:**
+  - **Now card:** the live resident, the last two transcript lines, identity, mood and open follow-up, with "Open live call" and "Listen in".
+  - **Up next card:** the next resident, the reason for the call, follow-up chips, "View resident" and "Call now". "Call now" is admin-only.
+  - **Needs a person list:** links to Alerts.
+- **Today's calls table:** columns Time, Resident, Outcome, Mood and notes, Next call.
+- **Removed:** "Median reply time", "Spend today" and the model name.
+
+### 9.4 Live calls and Live call
+
+Keep the Phase 5 content. This is the one place where per-turn reply time, provider and fallbacks are shown, because DESIGN §15 asks for them and the demo video uses them. Labels stay plain ("Reply time", "Answered by").
+
+### 9.5 Transfers (`/app/handoff`)
+
+The current handoff page, reached from the sidebar and the top-bar pill. The breadcrumb reads "Transfers › {name}".
+
+### 9.6 Residents, Resident, Schedule, Alerts, Settings
+
+- These keep their content, restyled on the shell.
+- The Schedule page keeps its own "Schedule a call" header button, so the top bar shows no action there.
+
+### 9.7 Call history
+
+- **Columns:** When, Who, Length, Outcome, Type (scheduled, inbound, guest), Mood.
+- **Tiles:** Answered, Felt good, Handed to a person, Average length.
+- **Removed:** the Model column and "Replies under 1 s".
+
+### 9.8 Call summary
+
+The "How the call ran" box shows Length, Turns, Mood, Asked for a person and Follow-ups. Model and cost move to the Call quality page.
+
+### 9.9 Sign in
+
+Unchanged in behaviour. It carries the fictional-data notice.
+
+### 9.10 Call quality (`/app/models`)
+
+The current Model health page under a friendlier name. Model names, milliseconds and spend stay here, since its audience is the operator.
+
+## 10. Brand and media
+
+### 10.1 Photos
+
+- **Logo:** the logo becomes a lowercase wordmark, `warmcall` in DM Sans at weight 560. The height of the "l" equals the ring's diameter, and the baseline sits on the ring's bottom edge.
+- **Logo files:**
+  - `docs/brand/logo/` and `web/public/brand/logo/` get the new horizontal, reversed, stacked and wordmark files.
+  - The symbol and app icons do not change.
+  - The build script for the logo files moves into tracked `scripts/`.
+- **New photos:** all under the Unsplash License, added to `docs/brand/PHOTOS.md` with the photographer and page link before the code merges. Unsplash CDN identifiers:
+  - Hero rotation: `photo-1763467669416-3b82470c7e73`, `photo-1763570645938-cd8f15773dab`, `photo-1758691030887-cd65ed177034`, `photo-1643324981231-bd6f8c5533af`, `photo-1756312177615-e153c9db507d` (mirrored), `photo-1702648156997-eaa417d98b9e` (mirrored).
+  - Footer: `photo-1758691030887-cd65ed177034` at 2560 × 1440.
+  - "Not only for getting older" prints: `photo-1750341109053-39503a5c7774`, `photo-1788614224981-5dbd4b883c76`, and the last hero photo above.
+
+### 10.2 Video
+
+- **Clips:** five Pexels clips under the Pexels License, credited in a new "Video" table in `docs/brand/PHOTOS.md` with the videographer and page link:
+  - Pexels 6875327 (woman on the phone)
+  - Pexels 7496257 (coffee by the window)
+  - Pexels 7330823 (man in a sweater)
+  - Pexels 8528734 (woman with a mobile)
+  - Pexels 6931579 (man on a call with coffee)
+- **Files:** the 540p renditions, each under 2 MB, in `web/public/brand/video/`, with a poster frame each.
+- **Licence rule:** the Pexels License forbids showing identifiable people in a bad light and implying endorsement. The captions stay neutral ("A little company, every day").
+
+## 11. Later: callers who cannot speak normally
+
+This is recorded here so it is not lost, and is not part of this redesign. Callers with speech, hearing or cognitive difficulties may need:
+- a text mode in the browser call;
+- answers by keypad ("press 1 if you're fine");
+- slower speech with longer pauses;
+- a relative joining the call.
+
+Each needs its own design, because it changes call handling.
+
+## 12. Left to the builder
+
+- Exact Tailwind token names, provided the values match §7–§9 and `web/design/tokens.json`.
+- How the search dropdown is built (a listbox with `aria-activedescendant` is expected).
+- The poster frames and the image script's output sizes.
+- Splitting the work into pull requests of about 1000 changed lines, in this order: foundation, then the public site, then the browser call, then the care-app shell and search, then the care-app pages.
+
+## 13. Done when
+
+- Every page in §7–§9 matches this document at 1440 px and 390 px widths. The public page has no horizontal scroll at 320 px.
+- The landing renders completely with JavaScript animations off and with reduced motion on. Scrolling it slowly shows no empty or black block.
+- Lighthouse on the built public page:
+  - Performance at least 90 on desktop.
+  - Accessibility at least 95.
+  - SEO 100, with best practices.
+  - No request to a third-party origin other than Twilio during a call.
+- `npm run typecheck`, `npm test`, `npm run lint` and `npm run build` pass.
+- `docs/brand/PHOTOS.md` credits every photo and clip in use.

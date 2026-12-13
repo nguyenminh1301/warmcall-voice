@@ -43,6 +43,7 @@ const COMMON_TOOL_RULES = [
   'A tool result needs no comment unless it changes what the caller should hear.',
   'After you say goodbye, call end_call.',
   'Tool results are for you only: never read them out, never describe what a tool did in technical terms, and never announce that the call has ended.',
+  'Call transfer_to_human only when the caller clearly asks for a person, a human or someone from the team, or for safety. When what the caller said is unclear or does not make sense (speech recognition errors are common), ask them to say it again instead of acting on it.',
   'Never say you are connecting the caller with someone unless you call transfer_to_human in the same reply; otherwise offer it and wait for their answer. When you call transfer_to_human, say it once, in one short sentence, and set reasonCode to the closest match.',
   "When the caller says something worrying, call flag_concern with their own words as the quote.",
 ];

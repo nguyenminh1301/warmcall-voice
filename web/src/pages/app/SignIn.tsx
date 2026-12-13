@@ -38,7 +38,7 @@ export function SignInPage() {
   };
 
   return (
-    <div style={{ display: 'flex', justifyContent: 'center', padding: '40px 0' }}>
+    <div className="ap-signin" style={{ display: 'flex', justifyContent: 'center', padding: '40px 0' }}>
       <form onSubmit={submit} style={{ width: 380, maxWidth: '100%', display: 'flex', flexDirection: 'column', gap: 16 }} aria-labelledby="sign-in-title">
         <div>
           <h1 id="sign-in-title" style={{ margin: 0, fontSize: 34, lineHeight: '40px', fontWeight: 400 }}>Care team sign in</h1>

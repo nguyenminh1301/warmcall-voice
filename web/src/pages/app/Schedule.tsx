@@ -2,8 +2,9 @@ import { useState } from 'react';
 import { Link } from 'react-router';
 import { useApi } from '../../api/client';
 import type { ScheduleItem } from '@shared/api-types';
-import { EmptyState, SegmentedControl, StatusPill } from '../../components';
+import { EmptyState, Icon, SegmentedControl, StatusPill } from '../../components';
 import { PageHeader, Panel, QueryState } from '../../components/app';
+import { SkeletonFilters, SkeletonPanel } from '../../components/app/QueryState';
 import { formatTime, scheduleReason } from './shared/format';
 
 type Range = 'day' | 'week';
@@ -59,7 +60,7 @@ function Agenda({ items, range }: { items: ScheduleItem[]; range: Range }) {
     return <EmptyState title="Nothing scheduled">No calls are due in this range.</EmptyState>;
   }
   return (
-    <section className="ap-panel" aria-label="Scheduled calls" style={{ overflowX: 'auto' }}>
+    <section className="ap-panel ap-scroll-x" aria-label="Scheduled calls" style={{ overflowX: 'auto' }}>
       <div style={{ display: 'grid', gridTemplateColumns: `repeat(${String(count)}, minmax(150px, 1fr))`, minWidth: count === 1 ? 0 : 1050 }}>
         {days.map((day, index) => {
           const list = byDay.get(day.key) ?? [];
@@ -91,15 +92,21 @@ export function SchedulePage() {
         title="Schedule"
         subtitle="Calls due in your local time. Dashed cards are usual daily calls for residents without a phone number."
         actions={
-          <SegmentedControl
-            label="Range"
-            value={range}
-            onChange={setRange}
-            options={[
-              { value: 'day', label: 'Today' },
-              { value: 'week', label: 'Next 7 days' },
-            ]}
-          />
+          <>
+            <SegmentedControl
+              label="Range"
+              value={range}
+              onChange={setRange}
+              options={[
+                { value: 'day', label: 'Today' },
+                { value: 'week', label: 'Next 7 days' },
+              ]}
+            />
+            <Link to="/app/residents" className="wc-btn wc-btn-primary">
+              <Icon name="plus" size={16} />
+              Schedule a call
+            </Link>
+          </>
         }
       />
       <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', fontSize: 13, color: 'var(--ink-soft)' }}>
@@ -107,7 +114,16 @@ export function SchedulePage() {
         <StatusPill tone="info">Moved or asked for</StatusPill>
         <span className="ap-muted" style={{ marginLeft: 'auto' }}>Quiet hours apply unless a resident asks.</span>
       </div>
-      <QueryState query={query} what="the schedule">
+      <QueryState
+        query={query}
+        what="the schedule"
+        skeleton={
+          <div className="ap-skel">
+            <SkeletonFilters count={2} />
+            <SkeletonPanel rows={5} />
+          </div>
+        }
+      >
         {(items) => (
           <>
             <Agenda items={items} range={range} />

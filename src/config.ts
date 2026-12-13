@@ -76,6 +76,8 @@ export const configSchema = z.object({
   HANDOFF_DIAL_TIMEOUT_S: numberWithDefault(20),
   // Seconds of silence after the agent speaks before it asks if the caller is still there; 0 turns it off.
   SILENCE_PROMPT_S: numberWithDefault(10),
+  // Seconds to wait for the caller's first reply after the greeting, before the first silence check.
+  SILENCE_FIRST_PROMPT_S: numberWithDefault(20),
   GUEST_BROWSER_TOKENS_PER_IP_HOUR: z.preprocess(
     blankToUndefined,
     z.coerce.number().int().nonnegative().default(5),

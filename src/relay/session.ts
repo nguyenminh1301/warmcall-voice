@@ -77,6 +77,8 @@ export interface RelaySessionOptions {
    * caller is still there; 0 or unset turns the silence checks off.
    */
   silencePromptS?: number;
+  /** Seconds to wait for the caller's first reply after the greeting; defaults to `silencePromptS`. */
+  silenceFirstPromptS?: number;
 }
 
 const FAREWELL = /\b(good-?bye|bye(?:-bye)?|talk (?:to you )?(?:soon|later|tomorrow))\b/i;
@@ -156,6 +158,8 @@ export class RelaySession {
   private cancelSilence: (() => void) | undefined;
   /** Silence checks the caller has not answered yet. */
   private silenceChecks = 0;
+  /** True once any sign of the caller has been heard; until then the longer first wait applies. */
+  private callerHeard = false;
   private errorFrames = 0;
 
   constructor(options: RelaySessionOptions) {
@@ -196,6 +200,7 @@ export class RelaySession {
       case 'prompt':
         // Any sign of the caller restarts the silence timer, even a partial prompt.
         this.silenceChecks = 0;
+        this.callerHeard = true;
         if (!message.last) {
           this.armSilence('');
           return;
@@ -212,11 +217,13 @@ export class RelaySession {
         return;
       case 'interrupt':
         this.silenceChecks = 0;
+        this.callerHeard = true;
         this.interrupt(message.utteranceUntilInterrupt);
         this.armSilence('');
         return;
       case 'dtmf':
         this.log('relay.dtmf', { digit: message.digit });
+        this.callerHeard = true;
         this.silenceChecks = 0;
         this.disarmSilence();
         await this.respond(`(Caller pressed ${message.digit})`, false);
@@ -269,8 +276,9 @@ export class RelaySession {
   /** Starts the silence timer, counted from when `spokenText` has been spoken. */
   private armSilence(spokenText: string): void {
     this.disarmSilence();
-    const seconds = this.opts.silencePromptS ?? 0;
-    if (seconds <= 0 || this.ended || this.closed) return;
+    const regular = this.opts.silencePromptS ?? 0;
+    const seconds = this.callerHeard ? regular : (this.opts.silenceFirstPromptS ?? regular);
+    if (regular <= 0 || seconds <= 0 || this.ended || this.closed) return;
     const delay = (spokenText === '' ? 0 : speechDelayMs(spokenText)) + seconds * 1000;
     this.cancelSilence = (this.opts.setTimer ?? defaultSetTimer)(() => this.onSilence(), delay);
   }
@@ -384,6 +392,7 @@ export class RelaySession {
     if (this.ended || this.closed) return;
     this.abortActive();
     this.messages.push({ role: 'user', content: userText });
+    this.opts.ctx.recentCallerTexts = [...(this.opts.ctx.recentCallerTexts ?? []), userText].slice(-2);
     this.emit({ role: 'user', text: userText, interrupted: false, hedged: false, fallback: false });
 
     const kind = detectCrises ? detectCrisis(userText) : null;

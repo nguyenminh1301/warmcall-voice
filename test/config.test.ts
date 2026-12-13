@@ -73,6 +73,10 @@ describe('loadConfig', () => {
     expect(loadConfig({ SILENCE_PROMPT_S: '0' }).SILENCE_PROMPT_S).toBe(0);
     expect(loadConfig({ SILENCE_PROMPT_S: '15' }).SILENCE_PROMPT_S).toBe(15);
     expect(() => loadConfig({ SILENCE_PROMPT_S: '-1' })).toThrow();
+    expect(loadConfig({}).SILENCE_FIRST_PROMPT_S).toBe(20);
+    expect(loadConfig({ SILENCE_FIRST_PROMPT_S: '' }).SILENCE_FIRST_PROMPT_S).toBe(20);
+    expect(loadConfig({ SILENCE_FIRST_PROMPT_S: '30' }).SILENCE_FIRST_PROMPT_S).toBe(30);
+    expect(() => loadConfig({ SILENCE_FIRST_PROMPT_S: '-1' })).toThrow();
   });
 
   it('keeps outbound calls off by default and applies call-flow defaults', () => {

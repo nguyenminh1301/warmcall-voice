@@ -72,10 +72,11 @@ export function App() {
         <Route path="sign-in" element={<SignInPage />} />
         <Route path="*" element={<Placeholder title="Page not found" note="There is no such page in the care app." />} />
       </Route>
+      {/* The call screens draw their own top bar, so they sit outside the public site shell. */}
+      <Route path="/try/call" element={<BrowserCallPage />} />
+      <Route path="/try/call/:viewKey" element={<GuestCallPage />} />
       <Route element={<PublicLayout />}>
         <Route path="/" element={<TryItPage />} />
-        <Route path="/try/call" element={<BrowserCallPage />} />
-        <Route path="/try/call/:viewKey" element={<GuestCallPage />} />
         <Route path="*" element={<Placeholder title="Page not found" note="There is no such page." />} />
       </Route>
     </Routes>

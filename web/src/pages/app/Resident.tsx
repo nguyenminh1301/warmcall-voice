@@ -4,6 +4,7 @@ import { ApiError, apiSend, useApi } from '../../api/client';
 import type { CallSummary, PersonDetailResponse, UpdateMemoryRequest } from '@shared/api-types';
 import { Avatar, Banner, Button, EmptyState, Icon, StatusPill } from '../../components';
 import { ADMIN_ONLY_TITLE, AdminNote, CallNowButton, MoodChart, PageHeader, Panel, QueryState, type MoodDay } from '../../components/app';
+import { DetailSkeleton } from '../../components/app/QueryState';
 import { callStatusLabel, formatDuration, formatWhen, photoFor, scheduleReason, sentenceCase, wellbeingLabel } from './shared/format';
 import { useAdmin } from './shared/useAdmin';
 
@@ -105,7 +106,7 @@ function CallRow({ call }: { call: CallSummary }) {
   const status = callStatusLabel(call);
   const mood = wellbeingLabel(call.wellbeingStatus);
   return (
-    <Link to={`/app/calls/${String(call.id)}`} className="wc-list-row ap-row-link">
+    <Link to={`/app/calls/${String(call.id)}`} className="wc-list-row ap-row-link ap-call-row">
       <div style={{ flex: 'none', width: 120 }}>
         <p style={{ margin: 0, fontSize: 14 }}>{formatWhen(call.startedAt)}</p>
         <p className="ap-small">{call.live ? 'live' : formatDuration(call.durationS)}</p>
@@ -283,7 +284,7 @@ export function ResidentPage() {
     );
   }
   return (
-    <QueryState query={query} what="this resident">
+    <QueryState query={query} what="this resident" skeleton={<DetailSkeleton />}>
       {(detail) => (
         <Detail
           detail={detail}

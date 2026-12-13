@@ -204,7 +204,7 @@ describe('runScenario guests', () => {
 describe('loadScenarios', () => {
   it('parses every file in scenarios/', () => {
     const scenarios = loadScenarios('scenarios');
-    expect(scenarios).toHaveLength(12);
+    expect(scenarios).toHaveLength(13);
     expect(scenarios[0]?.name).toBe('01-margaret-checkin');
     expect(scenarios.map((s) => s.name)).toEqual([...scenarios.map((s) => s.name)].sort());
   });

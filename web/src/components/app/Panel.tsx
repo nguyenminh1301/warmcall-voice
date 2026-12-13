@@ -21,7 +21,7 @@ export function Panel({ title, count, action, padded = false, className, childre
       <div className="ap-panel-head" style={padded ? { padding: '20px 20px 0' } : undefined}>
         <h2>{title}</h2>
         {count !== undefined && <span className="ap-count">{count}</span>}
-        {action !== undefined && <span style={{ marginLeft: 'auto', fontSize: 13 }}>{action}</span>}
+        {action !== undefined && <span className="ap-panel-action" style={{ marginLeft: 'auto', fontSize: 13 }}>{action}</span>}
       </div>
       {padded ? <div style={{ padding: '12px 20px 20px', display: 'flex', flexDirection: 'column', gap: 12 }}>{children}</div> : children}
     </section>

@@ -122,6 +122,7 @@ export function registerRelayRoute(app: FastifyInstance, deps: RelayRouteDeps): 
             },
             guestCallbackDailyCap: config.GUEST_CALLBACK_DAILY_CAP,
             silencePromptS: config.SILENCE_PROMPT_S,
+            silenceFirstPromptS: config.SILENCE_FIRST_PROMPT_S,
             ...(deps.endDelayMs === undefined ? {} : { endDelayMs: deps.endDelayMs }),
           },
           setup,
