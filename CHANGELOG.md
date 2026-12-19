@@ -45,6 +45,7 @@ All notable changes to this project are documented here.
 
 ### Fixed
 
+- The scheduler no longer dials daily default check-ins: they are cancelled when due, so the demo resident mapped to the owner's phone is called only by "Call now" or a call she asked for, and the Twilio budget is not spent on automatic daily calls. Quiet-hours deferral, which only applied to those calls, is removed.
 - Wren no longer transfers a caller because of misheard speech: a transfer with the reason "caller asked for a person" is refused unless one of the caller's last two utterances mentions a person or the team, and the prompt asks her to have unclear speech repeated instead of acting on it (scenario 13). The first silence check now waits `SILENCE_FIRST_PROMPT_S` (20 s) after the greeting instead of 10 s.
 - `npm run check-secrets` no longer reports the fake key header in its own test file as a secret.
 - Fixes from a real call on Render: the opening greeting and the "nobody could pick up" line (spoken by ConversationRelay itself) are now part of every transcript and of the agent's history; empty agent turns are no longer stored or shown; callers are not cut off for pausing or saying "hmm" (ConversationRelay turn detection with a longer speech timeout and backchannels ignored, configurable through `RELAY_TURN_DETECTION`, `RELAY_SPEECH_TIMEOUT_MS`, `RELAY_INTERRUPT_SENSITIVITY` and `RELAY_IGNORE_BACKCHANNEL`, and filler-only prompts held until the caller says more); and tool events show as one plain-language line for the care team and not at all on the guest's transcript.

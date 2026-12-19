@@ -1,7 +1,6 @@
 import type { Config } from '../config.js';
 import type { Database } from '../db/database.js';
 import {
-  deferScheduledCall,
   listDueScheduledCalls,
   markPlaced,
   markResult,
@@ -26,8 +25,6 @@ export interface SchedulerDeps {
   log: SchedulerLog;
 }
 
-const QUIET_START_HOUR = 21;
-const QUIET_END_HOUR = 6;
 const MAX_CALLS_PER_TICK = 10;
 
 /** Keeps only the last two digits of a phone number for logging. */
@@ -36,66 +33,19 @@ export function maskPhone(phone: string | null): string {
   return digits.length >= 2 ? `***${digits.slice(-2)}` : '***';
 }
 
-interface LocalParts {
-  year: number;
-  month: number;
-  day: number;
-  hour: number;
-}
-
-function localParts(date: Date, timeZone: string): LocalParts {
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone,
-    hourCycle: 'h23',
-    year: 'numeric',
-    month: 'numeric',
-    day: 'numeric',
-    hour: 'numeric',
-  }).formatToParts(date);
-  const get = (type: string): number => Number(parts.find((part) => part.type === type)?.value);
-  return { year: get('year'), month: get('month'), day: get('day'), hour: get('hour') };
-}
-
-function offsetMs(date: Date, timeZone: string): number {
-  const p = localParts(date, timeZone);
-  const asUtc = Date.UTC(p.year, p.month - 1, p.day, p.hour, date.getUTCMinutes(), date.getUTCSeconds());
-  return asUtc - Math.floor(date.getTime() / 1000) * 1000;
-}
-
-/** The UTC instant at which the wall clock in `timeZone` reads the given local time. */
-function localToUtc(timeZone: string, year: number, month: number, day: number, hour: number): Date {
-  const guess = Date.UTC(year, month - 1, day, hour);
-  const first = guess - offsetMs(new Date(guess), timeZone);
-  return new Date(guess - offsetMs(new Date(first), timeZone));
-}
-
-/**
- * When `due` falls in quiet hours (21:00 to 06:00 local), returns 06:00 local
- * of the next morning; otherwise undefined.
- */
-export function quietHoursDeferral(due: Date, timeZone: string): Date | undefined {
-  const local = localParts(due, timeZone);
-  if (local.hour >= QUIET_START_HOUR) {
-    const next = new Date(Date.UTC(local.year, local.month - 1, local.day + 1));
-    return localToUtc(
-      timeZone,
-      next.getUTCFullYear(),
-      next.getUTCMonth() + 1,
-      next.getUTCDate(),
-      QUIET_END_HOUR,
-    );
-  }
-  if (local.hour < QUIET_END_HOUR) {
-    return localToUtc(timeZone, local.year, local.month, local.day, QUIET_END_HOUR);
-  }
-  return undefined;
-}
-
 async function dialOne(call: ScheduledCall, deps: SchedulerDeps): Promise<void> {
-  const { db, dialer, config, now, log } = deps;
+  const { db, dialer, config, log } = deps;
   const phone = call.phoneE164;
   const phoneTail = maskPhone(phone);
 
+  // Daily default check-ins are shown as simulated and never dialed: the demo
+  // residents are fictional, and the one mapped to a real phone is called only
+  // by "Call now" or a call she asked the agent to book.
+  if (call.source === 'default') {
+    markResult(db, call.id, 'cancelled', 'default_not_dialed');
+    log.info({ scheduledCallId: call.id }, 'scheduler.skipped_default');
+    return;
+  }
   if (!phone) {
     markResult(db, call.id, 'cancelled', 'no_phone');
     log.warn({ scheduledCallId: call.id }, 'scheduler.skipped_no_phone');
@@ -106,21 +56,6 @@ async function dialOne(call: ScheduledCall, deps: SchedulerDeps): Promise<void> 
     log.warn({ scheduledCallId: call.id, phone: phoneTail }, 'scheduler.skipped_guest_number');
     return;
   }
-  // Agent and judge calls were checked for quiet hours when they were created.
-  // Only automatic default check-ins wait for daytime. "Call now" (manual) is an
-  // explicit admin action, and agent/judge calls were checked when they were booked.
-  if (call.source === 'default') {
-    const deferred = quietHoursDeferral(now, call.timezone);
-    if (deferred) {
-      deferScheduledCall(db, call.id, deferred, 'quiet_hours');
-      log.info(
-        { scheduledCallId: call.id, deferredTo: deferred.toISOString() },
-        'scheduler.deferred_quiet_hours',
-      );
-      return;
-    }
-  }
-
   const timeLimitS =
     call.personType === 'guest' ? config.GUEST_CALL_MAX_S : config.CALL_MAX_S + 60;
   try {
