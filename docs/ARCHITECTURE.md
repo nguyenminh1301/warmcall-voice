@@ -58,7 +58,7 @@ Browser calls from the Try-it page use the same route. Their caller identity is 
 ### 2.2 Scheduled outbound call
 
 1. The scheduler ticks every `SCHEDULER_TICK_S` (60 s) when `OUTBOUND_CALLS_ENABLED=true`. It takes due `scheduled_calls` (at most 10 per tick).
-2. It skips people without a phone and guest numbers outside the US and Canada, moves default check-ins out of quiet hours (21:00 to 06:00 in the person's timezone), and asks the spend guard whether outbound calling is allowed.
+2. It cancels daily default check-ins without dialing them (they are shown as simulated, because the demo residents are fictional), skips people without a phone and guest numbers outside the US and Canada, and asks the spend guard whether outbound calling is allowed.
 3. The dialer creates the call with a time limit, a 30 s ring timeout, `url=/twiml/outbound?scheduledCallId=…` and a status callback.
 4. `/twiml/outbound` greets a resident for a check-in, or a guest for a callback, and returns the same ConversationRelay TwiML.
 5. `/twilio/status` records progress. For `no-answer`, `busy`, `failed` and voicemail it schedules a retry after `OUTBOUND_RETRY_DELAY_S` up to `OUTBOUND_MAX_RETRIES`, then raises one "unreachable" alert.
@@ -171,7 +171,7 @@ When a call ends and the caller said something, `enqueuePostCall` adds a `jobs` 
 
 1. Builds a transcript with identity answers withheld.
 2. Asks the router (task class `postcall`) for JSON validated with zod: coordinator summary, mood, loneliness signal, sleep, meals, pain, medication, social contact, notable events, concerns with exact quotes, a rewritten rolling summary and open items to add or close. Invalid JSON is sent back with the errors, up to three tries.
-3. Applies it: the call's summary, check-in data and `wellbeing_status` (ok, attention or urgent), alerts for concerns that were not already flagged during the call, updated memory, and for residents the next default check-in.
+3. Applies it: the call's summary, check-in data and `wellbeing_status` (ok, attention or urgent), alerts for concerns that were not already flagged during the call, updated memory, and for residents the next default check-in, which the schedule shows but the scheduler never dials.
 
 A failed job is retried after 1, 5 and 15 minutes and marked failed after 4 attempts. Jobs left running by a crash are recovered at start. The weekly report per person (`GET /api/people/:id/weekly-report`) is computed from the stored check-in data and alerts.
 

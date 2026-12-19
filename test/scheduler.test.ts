@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fixedGuard } from './spend-fakes.js';
-import { quietHoursDeferral, runSchedulerTick, startScheduler } from '../src/calls/scheduler.js';
+import { runSchedulerTick, startScheduler } from '../src/calls/scheduler.js';
 import type { Dialer, PlaceCallInput } from '../src/calls/dialer.js';
 import { loadConfig } from '../src/config.js';
 import { insertScheduledCall } from '../src/db/calls.js';
@@ -66,7 +66,7 @@ describe('runSchedulerTick', () => {
   it('dials a resident with the call limit plus a minute', async () => {
     const { db, dialer, guard, config } = setup();
     const personId = addResident(db, '+14155550100');
-    const id = insertScheduledCall(db, { personId, dueAt: noon, reason: 'x', source: 'default' });
+    const id = insertScheduledCall(db, { personId, dueAt: noon, reason: 'x', source: 'manual' });
     await runSchedulerTick({ db, dialer, guard, config, now: noon, log });
     expect(dialer.calls).toEqual([
       { to: '+14155550100', scheduledCallId: id, timeLimitS: config.CALL_MAX_S + 60 },
@@ -91,7 +91,7 @@ describe('runSchedulerTick', () => {
   it('cancels a call for a person without a phone', async () => {
     const { db, dialer, guard, config } = setup();
     const personId = addResident(db, null);
-    const id = insertScheduledCall(db, { personId, dueAt: noon, reason: 'x', source: 'default' });
+    const id = insertScheduledCall(db, { personId, dueAt: noon, reason: 'x', source: 'manual' });
     await runSchedulerTick({ db, dialer, guard, config, now: noon, log });
     expect(dialer.calls).toEqual([]);
     expect(getScheduledCall(db, id)).toMatchObject({ status: 'cancelled', lastStatus: 'no_phone' });
@@ -119,27 +119,25 @@ describe('runSchedulerTick', () => {
     expect(dialer.calls[0]?.timeLimitS).toBe(config.GUEST_CALL_MAX_S);
   });
 
-  it('defers default calls in quiet hours but dials manual, agent and judge calls', async () => {
+  it('cancels daily default check-ins and dials manual, agent and judge calls', async () => {
     const { db, dialer, guard, config } = setup();
-    const night = new Date('2026-06-11T02:30:00.000Z'); // 22:30 in New York
     const personId = addResident(db, '+14155550100');
     const ids = (['default', 'manual', 'agent', 'judge'] as const).map((source) =>
-      insertScheduledCall(db, { personId, dueAt: night, reason: source, source }),
+      insertScheduledCall(db, { personId, dueAt: noon, reason: source, source }),
     );
-    await runSchedulerTick({ db, dialer, guard, config, now: night, log });
+    await runSchedulerTick({ db, dialer, guard, config, now: noon, log });
 
     expect(dialer.calls.map((c) => c.scheduledCallId)).toEqual([ids[1], ids[2], ids[3]]);
-    for (const id of [ids[0] as number]) {
-      const call = getScheduledCall(db, id);
-      expect(call?.status).toBe('pending');
-      expect(call?.dueAt).toBe('2026-06-11T10:00:00.000Z'); // 06:00 New York
-    }
+    expect(getScheduledCall(db, ids[0] as number)).toMatchObject({
+      status: 'cancelled',
+      lastStatus: 'default_not_dialed',
+    });
   });
 
   it('marks a call failed when the dialer throws', async () => {
     const { db, guard, config } = setup();
     const personId = addResident(db, '+14155550100');
-    const id = insertScheduledCall(db, { personId, dueAt: noon, reason: 'x', source: 'default' });
+    const id = insertScheduledCall(db, { personId, dueAt: noon, reason: 'x', source: 'manual' });
     const dialer: Dialer = { placeCall: () => Promise.reject(new Error('boom')) };
     await runSchedulerTick({ db, dialer, guard, config, now: noon, log });
     expect(getScheduledCall(db, id)).toMatchObject({ status: 'failed', lastStatus: 'dial_error: boom' });
@@ -153,23 +151,10 @@ describe('runSchedulerTick', () => {
       warn: (d: object, m: string) => lines.push(JSON.stringify([d, m])),
     };
     const personId = addResident(db, '+14155550100');
-    insertScheduledCall(db, { personId, dueAt: noon, reason: 'x', source: 'default' });
+    insertScheduledCall(db, { personId, dueAt: noon, reason: 'x', source: 'manual' });
     await runSchedulerTick({ db, dialer, guard, config, now: noon, log: capture });
     expect(lines.length).toBeGreaterThan(0);
     expect(lines.join('')).not.toContain('4155550100');
-  });
-});
-
-describe('quietHoursDeferral', () => {
-  it('returns undefined during the day and 06:00 local otherwise', () => {
-    expect(quietHoursDeferral(noon, 'America/New_York')).toBeUndefined();
-    expect(quietHoursDeferral(new Date('2026-06-10T10:00:00.000Z'), 'America/New_York')).toBeUndefined();
-    expect(quietHoursDeferral(new Date('2026-06-10T09:59:00.000Z'), 'America/New_York')?.toISOString()).toBe(
-      '2026-06-10T10:00:00.000Z',
-    );
-    expect(quietHoursDeferral(new Date('2026-12-10T06:00:00.000Z'), 'America/Los_Angeles')?.toISOString()).toBe(
-      '2026-12-10T14:00:00.000Z',
-    );
   });
 });
 

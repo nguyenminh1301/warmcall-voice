@@ -108,12 +108,3 @@ export function rescheduleRetry(db: Database, id: number, dueAt: Date, lastStatu
     "UPDATE scheduled_calls SET status = 'pending', due_at = ?, twilio_sid = NULL, last_status = ? WHERE id = ?",
   ).run(dueAt.toISOString(), lastStatus, id);
 }
-
-/** Moves a pending call to a later due time without counting an attempt. */
-export function deferScheduledCall(db: Database, id: number, dueAt: Date, reason: string): void {
-  db.prepare("UPDATE scheduled_calls SET due_at = ?, last_status = ? WHERE id = ? AND status = 'pending'").run(
-    dueAt.toISOString(),
-    reason,
-    id,
-  );
-}
